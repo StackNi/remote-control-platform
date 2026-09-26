@@ -1,10 +1,10 @@
 {
-    "android_version": "3.2.0",
-    "windows_version":"3.2.1",
-    "android_notes": "更新了通信协议，修复了一些已知问题",
-    "windows_notes": "修复 Skia 设置无法持久化保存的问题",
-    "android": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.0.apk",
-    "windows": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.exe",
-    "android_date": "2026-08-27",
-    "windows_date": "2026-08-30"
+    "android_version": "3.2.1",
+    "windows_version":"3.2.2",
+    "android_notes": "修复包发送成功后再次发送时卡在等待页面的问题；允许用户同时修改IP地址和提示词，增加可定制性",
+    "windows_notes": "将设置IP提示词的两个输入框弹窗合并入一个弹窗中，并允许用户同时修改IP地址和提示词，增加可定制性；接收端将消息窗口样式改为工具窗口，避免在新建的桌面中消息窗口不显示的问题",
+    "android": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.apk",
+    "windows": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.2.exe",
+    "android_date": "2026-09-27",
+    "windows_date": "2026-09-26"
 }

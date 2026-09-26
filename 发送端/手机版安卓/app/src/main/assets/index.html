@@ -1121,7 +1121,7 @@ body.night-mode {
         <div class="about-header">
             <img src="Icons/remotecontrol.png" alt="远程控制平台" class="about-logo">
             <div class="about-title">远程控制平台</div>
-            <div class="about-version">版本 3.2.0</div>
+            <div class="about-version">版本 3.2.1</div>
             <div class="about-author">作者：StackNi</div>
             <button class="btn" id="check-update-btn" style="margin-top: 15px; width: auto; padding: 8px 25px; display: inline-block;">检查更新</button>
         </div>
@@ -1260,6 +1260,10 @@ body.night-mode {
         <div class="form-group">
             <label for="modified-keyword">输入新的提示词：</label>
             <input type="text" id="modified-keyword" placeholder="请输入新的提示词">
+        </div>
+        <div class="form-group">
+            <label for="modified-keyword-ip">输入对应IP地址：</label>
+            <input type="text" id="modified-keyword-ip" placeholder="请输入IP地址">
         </div>
         <button class="btn" id="save-modified-keyword-btn">保存修改</button>
     </div>
@@ -1583,6 +1587,7 @@ body.night-mode {
     const modifyKeywordBtn = document.getElementById('modify-keyword-btn');
     const deleteKeywordBtn = document.getElementById('delete-keyword-btn');
     const modifiedKeywordInput = document.getElementById('modified-keyword');
+    const modifiedKeywordIpInput = document.getElementById('modified-keyword-ip');
     const saveModifiedKeywordBtn = document.getElementById('save-modified-keyword-btn');
     const newKeywordInput = document.getElementById('new-keyword');
     const newKeywordIpInput = document.getElementById('new-keyword-ip');
@@ -2289,34 +2294,67 @@ body.night-mode {
 
         modifyKeywordBtn.addEventListener('click', function() {
             modifiedKeywordInput.value = currentKeywordData.keyword;
+            modifiedKeywordIpInput.value = currentKeywordData.ip;
             showPage('modify-keyword-page');
         });
 
         saveModifiedKeywordBtn.addEventListener('click', function() {
             const newKeyword = modifiedKeywordInput.value.trim();
-            if (newKeyword) {
-                if (newKeyword === '本地回环') {
-                    alert('不能使用保留提示词！');
-                    return;
-                }
-                if (FIPTips.has(newKeyword) && newKeyword !== currentKeywordData.keyword) {
-                    alert('该提示词已存在！');
-                    return;
-                }
-                FIPTips.delete(currentKeywordData.keyword);
-                currentKeywordData.keyword = newKeyword;
+            const newIp = modifiedKeywordIpInput.value.trim();
 
-                const keywordItem = document.querySelector(`[data-ip="${currentKeywordData.ip}"]`);
-                if (keywordItem) {
-                    keywordItem.setAttribute('data-keyword', newKeyword);
-                    keywordItem.querySelector('.keyword-title').textContent = newKeyword;
-                }
-
-                FIPTips.set(newKeyword, currentKeywordData.ip);
-                saveTipsConfig();
-                redirectTo('keyword-modify-success');
-                setTimeout(() => redirectTo('keywords-page'), 3000);
+            // ===== 先检查提示词（对齐 PC 端 DoEditIPAliasInput 顺序） =====
+            if (!newKeyword) {
+                alert('提示词不能为空！');
+                return;
             }
+            if (newKeyword === '本地回环') {
+                alert('不能使用保留提示词！');
+                return;
+            }
+            // 重复检查要排除自己
+            if (FIPTips.has(newKeyword) && newKeyword !== currentKeywordData.keyword) {
+                alert('该提示词已存在！');
+                return;
+            }
+
+            // ===== 再检查 IP =====
+            if (!newIp) {
+                alert('IP地址不能为空！');
+                return;
+            }
+            if (!isValidIPAddress(newIp)) {
+                alert('请输入有效的IPv4地址！');
+                return;
+            }
+
+            // ===== 全部通过，同时更新提示词和 IP =====
+            const oldKeyword = currentKeywordData.keyword;
+            const oldIp = currentKeywordData.ip;
+
+            // 从 Map 里移除旧的
+            FIPTips.delete(oldKeyword);
+
+            // 找到旧的 DOM item（用旧 keyword + 旧 IP 一起定位）
+            const keywordItem = document.querySelector(`.keyword-item[data-ip="${oldIp}"][data-keyword="${oldKeyword}"]`);
+            if (keywordItem) {
+                // ★ 同时更新 data-keyword、data-ip、两个 label
+                keywordItem.setAttribute('data-keyword', newKeyword);
+                keywordItem.setAttribute('data-ip', newIp);
+                keywordItem.querySelector('.keyword-title').textContent = newKeyword;
+                keywordItem.querySelector('.keyword-ip').textContent = 'IP: ' + newIp;
+            }
+
+            // 更新当前操作数据
+            currentKeywordData.keyword = newKeyword;
+            currentKeywordData.ip = newIp;
+
+            // 写回 Map（用新 IP）
+            FIPTips.set(newKeyword, newIp);
+            saveTipsConfig();
+
+            // 跳成功页，3 秒后回列表
+            redirectTo('keyword-modify-success');
+            setTimeout(() => redirectTo('keywords-page'), 3000);
         });
 
         deleteKeywordBtn.addEventListener('click', function() {

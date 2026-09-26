@@ -228,13 +228,15 @@ type
     function CompareVersion(const V1, V2: string): Integer;
     function GetVersionLevel(const CurrentVer, NewVer: string): Integer;
     procedure OpenDownloadUrl(const Url: string);
+    procedure DoAddIPAliasInput(const InitName, InitIP: string);
+    procedure DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string);
 
   public
     { Public declarations }
   end;
 
 const
-  APP_VERSION = '3.2.1';
+  APP_VERSION = '3.2.2';
 
 var
   mainform: Tmainform;
@@ -1895,130 +1897,24 @@ begin
 end;
 
 procedure Tmainform.addIPtipbtnClick(Sender: TObject);
-var
-  Name, IP: string;
 begin
-  TDialogService.InputQuery('添加提示词',
-    ['输入提示词:'],
-    [''],
-    procedure(const AResult: TModalResult; const AValues: array of string)
-    begin
-      if AResult = mrOk then
-      begin
-        Name := AValues[0].Trim;
-
-        if Name = '' then
-        begin
-          TDialogService.MessageDialog('提示词不能为空！',
-            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-          Exit;
-        end;
-
-        if Name = '本地回环' then
-        begin
-          TDialogService.MessageDialog('不能使用保留提示词！',
-            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-          Exit;
-        end;
-
-        for var Item in FIPAliases do
-        begin
-          if Item.Name = Name then
-          begin
-            TDialogService.MessageDialog('该提示词已存在！',
-              TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-            Exit;
-          end;
-        end;
-
-        TDialogService.InputQuery('添加提示词',
-          ['输入对应IP地址:'],
-          [''],
-          procedure(const AResult2: TModalResult; const AValues2: array of string)
-          begin
-            if AResult2 = mrOk then
-            begin
-              IP := AValues2[0].Trim;
-
-              if not ValidateIPAddress(IP) then
-              begin
-                TDialogService.MessageDialog('请输入有效的IPv4地址！',
-                  TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-                Exit;
-              end;
-
-              AddIPAlias(Name, IP);
-
-              TDialogService.MessageDialog('添加成功！',
-                TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-            end;
-          end);
-      end;
-    end);
+  DoAddIPAliasInput('', '');
 end;
 
-// ================== 修改提示词 ==================
 procedure Tmainform.EditIPClick(Sender: TObject);
 var
   Index: Integer;
-  CurrentName, NewName: string;
 begin
-  if Sender is TSkSvg then
+  if not (Sender is TSkSvg) then Exit;
+
+  Index := TSkSvg(Sender).Tag;
+  if (Index < 0) or (Index >= FIPAliases.Count) then
   begin
-    Index := TSkSvg(Sender).Tag;
-
-    if (Index < 0) or (Index >= FIPAliases.Count) then
-    begin
-      LoadIPAliases;
-      Exit;
-    end;
-
-    CurrentName := FIPAliases[Index].Name;
-
-    TDialogService.InputQuery('修改提示词',
-      ['输入新的提示词:'],
-      [CurrentName],
-      procedure(const AResult: TModalResult; const AValues: array of string)
-      begin
-        if AResult <> mrOk then Exit;
-
-        NewName := AValues[0].Trim;
-
-        if NewName = '' then
-        begin
-          TDialogService.MessageDialog('提示词不能为空！',
-            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-          Exit;
-        end;
-
-        if NewName = '本地回环' then
-        begin
-          TDialogService.MessageDialog('不能使用保留提示词！',
-            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-          Exit;
-        end;
-
-        for var i := 0 to FIPAliases.Count - 1 do
-        begin
-          if (i <> Index) and (FIPAliases[i].Name = NewName) then
-          begin
-            TDialogService.MessageDialog('该提示词已存在！',
-              TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-            Exit;
-          end;
-        end;
-
-        var Item := FIPAliases[Index];
-        Item.Name := NewName;
-        FIPAliases[Index] := Item;
-
-        SaveIPAliases;
-        LoadIPAliases;
-
-        TDialogService.MessageDialog('提示词修改成功！',
-          TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
-      end);
+    LoadIPAliases;
+    Exit;
   end;
+
+  DoEditIPAliasInput(Index, FIPAliases[Index].Name, FIPAliases[Index].IP);
 end;
 
 procedure Tmainform.DeleteIPClick(Sender: TObject);
@@ -3153,6 +3049,159 @@ begin
       DoCheckUpdate(ShowDialog);
     end
   ).Start;
+end;
+
+procedure Tmainform.DoAddIPAliasInput(const InitName, InitIP: string);
+begin
+  TDialogService.InputQuery('添加提示词',
+    ['输入提示词:', '输入对应IP地址:'],
+    [InitName, InitIP],
+    procedure(const AResult: TModalResult; const AValues: array of string)
+    var
+      Name, IP: string;
+    begin
+      if AResult <> mrOk then Exit;
+
+      Name := AValues[0].Trim;
+      IP := AValues[1].Trim;
+
+      // ===== 先检查提示词（保持原顺序，一次只弹一条） =====
+      if Name = '' then
+      begin
+        TDialogService.MessageDialog('提示词不能为空！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoAddIPAliasInput(Name, IP);   // 把刚才的值带回去重弹
+          end);
+        Exit;
+      end;
+
+      if Name = '本地回环' then
+      begin
+        TDialogService.MessageDialog('不能使用保留提示词！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoAddIPAliasInput(Name, IP);
+          end);
+        Exit;
+      end;
+
+      for var Item in FIPAliases do
+      begin
+        if Item.Name = Name then
+        begin
+          TDialogService.MessageDialog('该提示词已存在！',
+            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+            procedure(const R: TModalResult)
+            begin
+              DoAddIPAliasInput(Name, IP);
+            end);
+          Exit;
+        end;
+      end;
+
+      // ===== 再检查 IP =====
+      if not ValidateIPAddress(IP) then
+      begin
+        TDialogService.MessageDialog('请输入有效的IPv4地址！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoAddIPAliasInput(Name, IP);
+          end);
+        Exit;
+      end;
+
+      // ===== 全部通过 =====
+      AddIPAlias(Name, IP);
+      TDialogService.MessageDialog('添加成功！',
+        TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
+    end);
+end;
+
+procedure Tmainform.DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string);
+begin
+  if (Index < 0) or (Index >= FIPAliases.Count) then
+  begin
+    LoadIPAliases;
+    Exit;
+  end;
+
+  TDialogService.InputQuery('修改提示词',
+    ['输入新的提示词:', '输入对应IP地址:'],
+    [InitName, InitIP],
+    procedure(const AResult: TModalResult; const AValues: array of string)
+    var
+      NewName, NewIP: string;
+    begin
+      if AResult <> mrOk then Exit;
+
+      NewName := AValues[0].Trim;
+      NewIP := AValues[1].Trim;
+
+      // ===== 先检查提示词（重复检查排除自己） =====
+      if NewName = '' then
+      begin
+        TDialogService.MessageDialog('提示词不能为空！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoEditIPAliasInput(Index, NewName, NewIP);
+          end);
+        Exit;
+      end;
+
+      if NewName = '本地回环' then
+      begin
+        TDialogService.MessageDialog('不能使用保留提示词！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoEditIPAliasInput(Index, NewName, NewIP);
+          end);
+        Exit;
+      end;
+
+      for var i := 0 to FIPAliases.Count - 1 do
+      begin
+        if (i <> Index) and (FIPAliases[i].Name = NewName) then
+        begin
+          TDialogService.MessageDialog('该提示词已存在！',
+            TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+            procedure(const R: TModalResult)
+            begin
+              DoEditIPAliasInput(Index, NewName, NewIP);
+            end);
+          Exit;
+        end;
+      end;
+
+      // ===== 再检查 IP =====
+      if not ValidateIPAddress(NewIP) then
+      begin
+        TDialogService.MessageDialog('请输入有效的IPv4地址！',
+          TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
+          procedure(const R: TModalResult)
+          begin
+            DoEditIPAliasInput(Index, NewName, NewIP);
+          end);
+        Exit;
+      end;
+
+      // ===== 全部通过 =====
+      var Item := FIPAliases[Index];
+      Item.Name := NewName;
+      Item.IP := NewIP;
+      FIPAliases[Index] := Item;
+
+      SaveIPAliases;
+      LoadIPAliases;
+
+      TDialogService.MessageDialog('提示词修改成功！',
+        TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
+    end);
 end;
 
 // ================== 跳过证书检查 ==================

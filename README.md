@@ -31,13 +31,13 @@
 
 ## 下载地址
 
-**Windows 发送端+接收端（3.2.1）：**
+**Windows 发送端+接收端（3.2.2）：**
 - GitHub 发布页：[https://github.com/StackNi/remote-control-platform/releases](https://github.com/StackNi/remote-control-platform/releases)
-- 安装包直链：[https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.exe](https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.exe)
+- 安装包直链：[https://stackni.github.io/remote-control-platform/remotecontrol_3.2.2.exe](https://stackni.github.io/remote-control-platform/remotecontrol_3.2.2.exe)
 
-**Android 发送端（3.2.0）：**
+**Android 发送端（3.2.1）：**
 - GitHub 发布页：[https://github.com/StackNi/remote-control-platform/releases](https://github.com/StackNi/remote-control-platform/releases)
-- 安装包直链：[https://stackni.github.io/remote-control-platform/remotecontrol_3.2.0.apk](https://stackni.github.io/remote-control-platform/remotecontrol_3.2.0.apk)
+- 安装包直链：[https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.apk](https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.apk)
 
 ---
 

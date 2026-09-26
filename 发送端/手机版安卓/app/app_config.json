@@ -4,7 +4,7 @@
   "libraries": "[]",
   "useR8": false,
   "targetSdkVersion": 31.0,
-  "versionName": "3.2.0",
-  "versionCode": 125.0,
+  "versionName": "3.2.1",
+  "versionCode": 126.0,
   "zipAlignEnabled": false
 }

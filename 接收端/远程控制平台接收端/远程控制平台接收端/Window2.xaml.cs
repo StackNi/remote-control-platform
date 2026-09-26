@@ -255,14 +255,20 @@ namespace 远程控制平台接收端
             this.DragMove();
         }
 
-        protected override void OnSourceInitialized(EventArgs e)
-        {
-            base.OnSourceInitialized(e);
+		protected override void OnSourceInitialized(EventArgs e)
+		{
+    		base.OnSourceInitialized(e);
 
-            var hwnd = new WindowInteropHelper(this).Handle;
-            int style = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_STYLE);
-            style = style & ~NativeMethods.WS_SYSMENU;
-            NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_STYLE, style);
-        }
+    		var hwnd = new WindowInteropHelper(this).Handle;
+
+    		int style = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_STYLE);
+    		style = style & ~NativeMethods.WS_SYSMENU;
+    		NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_STYLE, style);
+
+    		int exStyle = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
+    		exStyle |= NativeMethods.WS_EX_TOOLWINDOW;
+    		exStyle &= ~NativeMethods.WS_EX_APPWINDOW;
+    		NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, exStyle);
+		}
     }
 }

@@ -1,4 +1,4 @@
-unit Ô¶³Ì¿ØÖÆÆ½Ì¨·¢ËÍ¶Ë´ø½çÃæ;
+ï»¿unit è¿œç¨‹æ§åˆ¶å¹³å°å‘é€ç«¯å¸¦ç•Œé¢;
 
 interface
 
@@ -24,6 +24,10 @@ uses
 type
   THomeSubPage = (hspNone, hspLocalIP, hspDonate);
   TSettingsSubPage = (sspNone, sspChangeUsername, sspChangeIPList);
+
+  THighlightState = (hlsNormal, hlsHover, hlsPressed);
+  THighlightProfile = (hpNone, hpHomeRect, hpHomeCircle, hpSidebarIcon,
+                       hpCaptionBtn, hpBackIcon, hpTipIcon, hpAppIcon);
 
   TIPAliasItem = record
     Name: string;
@@ -134,6 +138,10 @@ type
     procedure HomeButtonMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
     procedure HomeButtonMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Single);
+    procedure iconMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Single);
+    procedure iconMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Single);
     procedure HomeButtonClick(Sender: TObject);
     procedure SettingsButtonClick(Sender: TObject);
     procedure backbtnClick(Sender: TObject);
@@ -153,6 +161,7 @@ type
     procedure IPitemMouseMove(Sender: TObject; Shift: TShiftState; X,
       Y: Single);
     procedure IPitemMouseLeave(Sender: TObject);
+    procedure IPitemResize(Sender: TObject);
     procedure addIPtipbtnClick(Sender: TObject);
     procedure EditIPClick(Sender: TObject);
     procedure DeleteIPClick(Sender: TObject);
@@ -188,7 +197,26 @@ type
     FResponseProcessed: Boolean;
     FUpdatingInProgress: Boolean;
     FDeviceGUID: string;
-    FCurrentRequestID: string;  // µ±Ç°ÕıÔÚµÈ´ıÏìÓ¦µÄ RequestID
+    FCurrentRequestID: string;  // å½“å‰æ­£åœ¨ç­‰å¾…å“åº”çš„ RequestID
+
+    FPressedCtrl: TControl;
+    FHoverCtrl: TControl;
+    FLastAppliedCtrl: TControl;
+    function GetHighlightProfile(const ACtrl: TControl): THighlightProfile;
+    procedure ApplyHighlight(const ACtrl: TControl; const AState: THighlightState);
+    procedure ApplyNormal(const ACtrl: TControl);
+    procedure ResetHighlight(const ACtrl: TControl);
+    procedure ApplyHover(const ACtrl: TControl);
+    procedure ApplyPressed(const ACtrl: TControl);
+    procedure ClearPressedState;
+    procedure SetHoverCtrl(ANewHover: TControl);
+    function InsideClient(const ACtrl: TControl; X, Y: Single): Boolean;
+    procedure HighlightMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Single);
+    procedure HighlightMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
+    procedure HighlightMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Single);
+    procedure HighlightMouseLeave(Sender: TObject);
     procedure LoadOrCreateGUID;
     procedure SetActiveSidebarButton(Button: TControl);
     function GetRandomGreeting: string;
@@ -210,6 +238,8 @@ type
     procedure ClearIPItems;
     procedure CreateIPItem(const Item: TIPAliasItem; Index: Integer);
     procedure UpdateLayout;
+    procedure ApplyIPItemMetrics(IPItem: TRectangle);
+    procedure RelayoutIPItems;
     procedure UpdateComboEditItems;
     procedure DisableSendButtons;
     procedure EnableSendButtons;
@@ -229,7 +259,8 @@ type
     function GetVersionLevel(const CurrentVer, NewVer: string): Integer;
     procedure OpenDownloadUrl(const Url: string);
     procedure DoAddIPAliasInput(const InitName, InitIP: string);
-    procedure DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string);
+    procedure DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string;
+      ACtrl: TObject = nil);
 
   public
     { Public declarations }
@@ -249,7 +280,7 @@ implementation
 {$R *.NmXhdpiPh.fmx}
 {$R *.iPad.fmx}
 
-// ================== GUID ¹ÜÀí ==================
+// ================== GUID ç®¡ç† ==================
 procedure Tmainform.LoadOrCreateGUID;
 var
   GUIDStr: string;
@@ -263,7 +294,7 @@ begin
   FDeviceGUID := GUIDStr;
 end;
 
-// ================== JSON ÏûÏ¢¹¹½¨º¯Êı ==================
+// ================== JSON æ¶ˆæ¯æ„å»ºå‡½æ•° ==================
 function BuildMessageJSON(const DeviceGUID, Username, Message, Duration, DisplayMode, RequestID: string): string;
 var
   JSON: TJSONObject;
@@ -317,7 +348,7 @@ begin
   end;
 end;
 
-// ================== ÌáÈ¡socket´íÎóÂë ==================
+// ================== æå–socketé”™è¯¯ç  ==================
 function ExtractSocketErrorCode(const Msg: string): Integer;
 var
   HashPos: Integer;
@@ -341,7 +372,7 @@ begin
   end;
 end;
 
-// ================== ÅäÖÃÎÄ¼şÂ·¾¶ ==================
+// ================== é…ç½®æ–‡ä»¶è·¯å¾„ ==================
 function Tmainform.GetAppConfigPath: string;
 var
   AppDataPath: string;
@@ -350,15 +381,15 @@ begin
   AppDataPath := GetEnvironmentVariable('APPDATA');
   if AppDataPath = '' then
     AppDataPath := TPath.GetHomePath;
-  Result := TPath.Combine(AppDataPath, 'Ô¶³Ì¿ØÖÆÆ½Ì¨');
+  Result := TPath.Combine(AppDataPath, 'è¿œç¨‹æ§åˆ¶å¹³å°');
   {$ENDIF}
 
   {$IFDEF MACOS}
-  Result := TPath.Combine(TPath.GetHomePath, 'Library/Application Support/Ô¶³Ì¿ØÖÆÆ½Ì¨');
+  Result := TPath.Combine(TPath.GetHomePath, 'Library/Application Support/è¿œç¨‹æ§åˆ¶å¹³å°');
   {$ENDIF}
 
   {$IFDEF LINUX}
-  Result := TPath.Combine(TPath.GetHomePath, '.config/Ô¶³Ì¿ØÖÆÆ½Ì¨');
+  Result := TPath.Combine(TPath.GetHomePath, '.config/è¿œç¨‹æ§åˆ¶å¹³å°');
   {$ENDIF}
 
   if not TDirectory.Exists(Result) then
@@ -367,7 +398,7 @@ begin
   Result := TPath.Combine(Result, 'config.json');
 end;
 
-// ================== JSON ¸¨Öúº¯Êı ==================
+// ================== JSON è¾…åŠ©å‡½æ•° ==================
 function LoadJSONConfig: TJSONObject;
 var
   FilePath: string;
@@ -433,12 +464,12 @@ begin
   end;
 end;
 
-// ================== ÓÃ»§ÅäÖÃ ==================
+// ================== ç”¨æˆ·é…ç½® ==================
 procedure Tmainform.LoadUserConfig;
 begin
   FCurrentUsername := LoadConfigFromFile('User', 'Username', '').Trim;
   if FCurrentUsername = '' then
-    FCurrentUsername := 'Ä¬ÈÏÓÃ»§';
+    FCurrentUsername := 'é»˜è®¤ç”¨æˆ·';
 end;
 
 procedure Tmainform.SaveUserConfig;
@@ -449,13 +480,13 @@ end;
 procedure Tmainform.UpdateAllUsernameDisplays;
 begin
   if Assigned(homecurrentusername) then
-    homecurrentusername.Text := 'µ±Ç°ÓÃ»§: ' + FCurrentUsername;
+    homecurrentusername.Text := 'å½“å‰ç”¨æˆ·: ' + FCurrentUsername;
 
   if Assigned(currentusername) then
-    currentusername.Text := 'µ±Ç°ÓÃ»§: ' + FCurrentUsername;
+    currentusername.Text := 'å½“å‰ç”¨æˆ·: ' + FCurrentUsername;
 end;
 
-// ================== IPµØÖ·Ïà¹Ø ==================
+// ================== IPåœ°å€ç›¸å…³ ==================
 function Tmainform.GetIPAddressInfo: string;
 var
   i: Integer;
@@ -473,17 +504,17 @@ begin
       if (Pos(':', IP) = 0) and (IP <> '127.0.0.1') then
       begin
         if Copy(IP, 1, 3) = '10.' then
-          IPType := 'Ë½ÍøAÀà'
+          IPType := 'ç§ç½‘Aç±»'
         else if (Copy(IP, 1, 4) = '172.') and
                 (StrToIntDef(Copy(IP, 5, Pos('.', Copy(IP, 5, 255)) - 1), 0) >= 16) and
                 (StrToIntDef(Copy(IP, 5, Pos('.', Copy(IP, 5, 255)) - 1), 0) <= 31) then
-          IPType := 'Ë½ÍøBÀà'
+          IPType := 'ç§ç½‘Bç±»'
         else if Copy(IP, 1, 8) = '192.168.' then
-          IPType := 'Ë½ÍøCÀà'
+          IPType := 'ç§ç½‘Cç±»'
         else if Copy(IP, 1, 4) = '169.' then
-          IPType := 'APIPAµØÖ·'
+          IPType := 'APIPAåœ°å€'
         else
-          IPType := '¹«ÍøµØÖ·';
+          IPType := 'å…¬ç½‘åœ°å€';
 
         IPList.Add(IP + ' [' + IPType + ']');
       end;
@@ -502,7 +533,7 @@ begin
     end
     else
     begin
-      Result := 'Î´ÕÒµ½¿ÉÓÃIP£¬Çë¼ì²éÍøÂçÉèÖÃ';
+      Result := 'æœªæ‰¾åˆ°å¯ç”¨IPï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®';
     end;
 
   finally
@@ -549,24 +580,24 @@ begin
   Result := True;
 end;
 
-// ================== ÖÃ¶¥ÉèÖÃ ==================
+// ================== ç½®é¡¶è®¾ç½® ==================
 procedure Tmainform.UpdatePinImageState;
 begin
   if FIsTopMost then
   begin
-    pinimage.Hint := 'È¡ÏûÖÃ¶¥';
+    pinimage.Hint := 'å–æ¶ˆç½®é¡¶';
     pinimage.Opacity := 1;
     pinimage.Svg.OverrideColor := $FFFF4F4F;
   end
   else
   begin
-    pinimage.Hint := 'ÖÃ¶¥';
+    pinimage.Hint := 'ç½®é¡¶';
     pinimage.Opacity := 0.6;
     pinimage.Svg.OverrideColor := 0;
   end;
 end;
 
-// ================== ÎÊºòÓï ==================
+// ================== é—®å€™è¯­ ==================
 function Tmainform.GetRandomGreeting: string;
 var
   CurrentHour: Integer;
@@ -576,46 +607,46 @@ begin
   CurrentHour := HourOf(Now);
 
   case CurrentHour of
-    0..4:   TimeGreeting := 'Ò¹ÉîÁË£¬';
-    5..10:  TimeGreeting := 'ÔçÉÏºÃ£¬';
-    11..13: TimeGreeting := 'ÖĞÎçºÃ£¬';
-    14..17: TimeGreeting := 'ÏÂÎçºÃ£¬';
-    18..21: TimeGreeting := 'ÍíÉÏºÃ£¬';
-    else    TimeGreeting := 'Ò¹ÉîÁË£¬';
+    0..4:   TimeGreeting := 'å¤œæ·±äº†ï¼Œ';
+    5..10:  TimeGreeting := 'æ—©ä¸Šå¥½ï¼Œ';
+    11..13: TimeGreeting := 'ä¸­åˆå¥½ï¼Œ';
+    14..17: TimeGreeting := 'ä¸‹åˆå¥½ï¼Œ';
+    18..21: TimeGreeting := 'æ™šä¸Šå¥½ï¼Œ';
+    else    TimeGreeting := 'å¤œæ·±äº†ï¼Œ';
   end;
 
   case CurrentHour of
     0..4:
       RandomGreetings := [
-        '»¹Ã»Ë¯ÄØ',
-        'ÓĞÊ²Ã´ĞÄÊÂÄØ',
-        'Å¬Á¦×ÜÓĞ»Ø±¨'
+        'è¿˜æ²¡ç¡å‘¢',
+        'æœ‰ä»€ä¹ˆå¿ƒäº‹å‘¢',
+        'åŠªåŠ›æ€»æœ‰å›æŠ¥'
       ];
     5..10:
       RandomGreetings := [
-        'ĞÂµÄÒ»Ìì¿ªÊ¼À²',
-        'Ò»ÈÕÖ®¼ÆÔÚÓÚ³¿',
-        '¿ªÊ¼¹¤×÷°É'
+        'æ–°çš„ä¸€å¤©å¼€å§‹å•¦',
+        'ä¸€æ—¥ä¹‹è®¡åœ¨äºæ™¨',
+        'å¼€å§‹å·¥ä½œå§'
       ];
     11..13:
       RandomGreetings := [
-        '¹¤×÷Ë³ÀûÂğ',
-        '·ÅËÉÒ»ÏÂ°É'
+        'å·¥ä½œé¡ºåˆ©å—',
+        'æ”¾æ¾ä¸€ä¸‹å§'
       ];
     14..17:
       RandomGreetings := [
-        '¼ÌĞø¼ÓÓÍ',
-        'À´±­ÏÂÎç²è°É'
+        'ç»§ç»­åŠ æ²¹',
+        'æ¥æ¯ä¸‹åˆèŒ¶å§'
       ];
     18..21:
       RandomGreetings := [
-        '×¢ÒâÀÍÒİ½áºÏ',
-        '»¹ÔÚÃ¦ÂµÄØ'
+        'æ³¨æ„åŠ³é€¸ç»“åˆ',
+        'è¿˜åœ¨å¿™ç¢Œå‘¢'
       ];
     else
       RandomGreetings := [
-        '×¢ÒâĞİÏ¢',
-        'Íí°²'
+        'æ³¨æ„ä¼‘æ¯',
+        'æ™šå®‰'
       ];
   end;
 
@@ -623,7 +654,7 @@ begin
   Result := TimeGreeting + RandomGreetings[Random(Length(RandomGreetings))];
 end;
 
-// ================== Ò³Ãæ¹ÜÀí ==================
+// ================== é¡µé¢ç®¡ç† ==================
 procedure Tmainform.ShowCorrespondingLayout(ButtonType: string);
 begin
   homelayout.Visible := False;
@@ -811,7 +842,7 @@ begin
   end;
 end;
 
-// ================== IP±ğÃû¹ÜÀíºËĞÄ¹¦ÄÜ ==================
+// ================== IPåˆ«åç®¡ç†æ ¸å¿ƒåŠŸèƒ½ ==================
 procedure Tmainform.LoadIPAliases;
 var
   JSON: TJSONObject;
@@ -853,6 +884,8 @@ begin
   finally
     changeIPlistScrollBox.EndUpdate;
   end;
+
+  RelayoutIPItems;
 end;
 
 procedure Tmainform.UpdateComboEditItems;
@@ -868,9 +901,9 @@ begin
   endIPtext.Items.Clear;
   cmdIPtext.Items.Clear;
 
-  sendIPtext.Items.Add('±¾µØ»Ø»·');
-  endIPtext.Items.Add('±¾µØ»Ø»·');
-  cmdIPtext.Items.Add('±¾µØ»Ø»·');
+  sendIPtext.Items.Add('æœ¬åœ°å›ç¯');
+  endIPtext.Items.Add('æœ¬åœ°å›ç¯');
+  cmdIPtext.Items.Add('æœ¬åœ°å›ç¯');
 
   for i := 0 to FIPAliases.Count - 1 do
   begin
@@ -967,10 +1000,14 @@ begin
     IPItem.Fill.Color := $FF2B2B2B;
     IPItem.Stroke.Thickness := 0;
     IPItem.ClipChildren := False;
+    IPItem.Align := TAlignLayout.Horizontal;
+    IPItem.Margins.Left := 8;
+    IPItem.Margins.Right := 8;
 
     IPItem.Tag := Index;
     IPItem.OnMouseMove := IPitemMouseMove;
     IPItem.OnMouseLeave := IPitemMouseLeave;
+    IPItem.OnResize := IPitemResize;
 
     FIPItems.Add(IPItem);
 
@@ -980,9 +1017,9 @@ begin
     IPItemDivideLine.LineType := TLineType.Diagonal;
     IPItemDivideLine.Stroke.Color := $FF343434;
     IPItemDivideLine.Stroke.Thickness := 1;
-    IPItemDivideLine.Size.Width := 717;
+    IPItemDivideLine.Position.X:= 8;
+    IPItemDivideLine.Width := IPItem.Width - 16;
     IPItemDivideLine.Size.Height := 1;
-    IPItemDivideLine.Position.X := 8;
     IPItemDivideLine.Position.Y := -4;
     IPItemDivideLine.HitTest := False;
 
@@ -993,7 +1030,6 @@ begin
     itemcolor.HitTest := False;
     itemcolor.Stroke.Thickness := 0;
     itemcolor.Size.Width := 6;
-    itemcolor.Size.Height := 94;
     itemcolor.Align := TAlignLayout.Left;
 
     IPtip := TLabel.Create(IPItem);
@@ -1006,7 +1042,7 @@ begin
     IPtip.Text := Item.Name;
     IPtip.Position.X := 28;
     IPtip.Position.Y := 14;
-    IPtip.Size.Width := 610;
+    IPtip.Size.Width := IPItem.Width - 123;
     IPtip.Size.Height := 33;
     IPtip.HitTest := False;
 
@@ -1020,7 +1056,7 @@ begin
     IPtipIP.Text := 'IP: ' + Item.IP;
     IPtipIP.Position.X := 28;
     IPtipIP.Position.Y := 49;
-    IPtipIP.Size.Width := 610;
+    IPtipIP.Size.Width := IPItem.Width - 123;
     IPtipIP.Size.Height := 30;
     IPtipIP.HitTest := False;
 
@@ -1028,9 +1064,9 @@ begin
     editIPtipbtn.Parent := IPItem;
     editIPtipbtn.Name := 'editIPtipbtn_' + Index.ToString;
     editIPtipbtn.Cursor := crHandPoint;
-    editIPtipbtn.Hint := 'ĞŞ¸ÄÌáÊ¾´Ê';
+    editIPtipbtn.Hint := 'ä¿®æ”¹æç¤ºè¯';
     editIPtipbtn.HitTest := True;
-    editIPtipbtn.Position.X := 652;
+    editIPtipbtn.Position.X := IPItem.Width - 81;
     editIPtipbtn.Position.Y := 31;
     editIPtipbtn.Size.Width := 32;
     editIPtipbtn.Size.Height := 32;
@@ -1040,6 +1076,8 @@ begin
     editIPtipbtn.Tag := Index;
     editIPtipbtn.OnMouseMove := ctrlIPtipbtnMouseMove;
     editIPtipbtn.OnMouseLeave := ctrlIPtipbtnMouseLeave;
+    editIPtipbtn.OnMouseDown := iconMouseDown;
+    editIPtipbtn.OnMouseUp := iconMouseUp;
     editIPtipbtn.OnClick := EditIPClick;
     editIPtipbtn.Visible := False;
 
@@ -1047,9 +1085,9 @@ begin
     deleteIPtipbtn.Parent := IPItem;
     deleteIPtipbtn.Name := 'deleteIPtipbtn_' + Index.ToString;
     deleteIPtipbtn.Cursor := crHandPoint;
-    deleteIPtipbtn.Hint := 'É¾³ıÌáÊ¾´Ê';
+    deleteIPtipbtn.Hint := 'åˆ é™¤æç¤ºè¯';
     deleteIPtipbtn.HitTest := True;
-    deleteIPtipbtn.Position.X := 688;
+    deleteIPtipbtn.Position.X := IPItem.Width - 45;
     deleteIPtipbtn.Position.Y := 31;
     deleteIPtipbtn.Size.Width := 32;
     deleteIPtipbtn.Size.Height := 32;
@@ -1059,12 +1097,14 @@ begin
     deleteIPtipbtn.Tag := Index;
     deleteIPtipbtn.OnMouseMove := ctrlIPtipbtnMouseMove;
     deleteIPtipbtn.OnMouseLeave := ctrlIPtipbtnMouseLeave;
+    deleteIPtipbtn.OnMouseDown := iconMouseDown;
+    deleteIPtipbtn.OnMouseUp := iconMouseUp;
     deleteIPtipbtn.OnClick := DeleteIPClick;
     deleteIPtipbtn.Visible := False;
 
-    IPItem.Size.Width := 733;
     IPItem.Size.Height := 94;
-    IPItem.Position.X := 8;
+
+    ApplyIPItemMetrics(IPItem);
 
   except
     begin
@@ -1077,24 +1117,9 @@ end;
 procedure Tmainform.UpdateLayout;
 const
   ITEM_SPACING = 7;
-  MAX_HEIGHT = 475;
-  NORMAL_WIDTH = 733;
-  NARROW_WIDTH = 713;
-  NORMAL_TIP_WIDTH = 610;
-  NARROW_TIP_WIDTH = 590;
-  EDIT_BTN_X_NORMAL = 652;
-  DELETE_BTN_X_NORMAL = 688;
-  EDIT_BTN_X_NARROW = 632;
-  DELETE_BTN_X_NARROW = 668;
 var
-  i, j: Integer;
+  i: Integer;
   TotalHeight: Single;
-  NeedAdjustWidth: Boolean;
-  Lbl: TLabel;
-  Svg: TSkSvg;
-  Line: TLine;
-  ItemWidth, TipWidth: Integer;
-  EditBtnX, DeleteBtnX: Integer;
 begin
   TotalHeight := 0;
 
@@ -1112,62 +1137,50 @@ begin
     TotalHeight := TotalHeight + FIPItems[i].Height + ITEM_SPACING;
   end;
 
-  NeedAdjustWidth := (TotalHeight + addIPtipbtn.Height) > MAX_HEIGHT;
-
-  if NeedAdjustWidth then
-  begin
-    ItemWidth := NARROW_WIDTH;
-    TipWidth := NARROW_TIP_WIDTH;
-    EditBtnX := EDIT_BTN_X_NARROW;
-    DeleteBtnX := DELETE_BTN_X_NARROW;
-  end
-  else
-  begin
-    ItemWidth := NORMAL_WIDTH;
-    TipWidth := NORMAL_TIP_WIDTH;
-    EditBtnX := EDIT_BTN_X_NORMAL;
-    DeleteBtnX := DELETE_BTN_X_NORMAL;
-  end;
-
-  localIPitem.Width := ItemWidth;
-  localIPtip.Width := TipWidth;
-  localIPtipIP.Width := TipWidth;
-
-  for i := 0 to FIPItems.Count - 1 do
-  begin
-    if FIPItems[i] = localIPitem then
-      Continue;
-
-    FIPItems[i].Width := ItemWidth;
-
-    for j := 0 to FIPItems[i].ChildrenCount - 1 do
-    begin
-      if FIPItems[i].Children[j] is TLabel then
-      begin
-        Lbl := TLabel(FIPItems[i].Children[j]);
-        if Pos('IPtip', Lbl.Name) > 0 then
-          Lbl.Width := TipWidth;
-      end
-      else if FIPItems[i].Children[j] is TSkSvg then
-      begin
-        Svg := TSkSvg(FIPItems[i].Children[j]);
-        if Pos('edit', Svg.Name) > 0 then
-          Svg.Position.X := EditBtnX
-        else if Pos('delete', Svg.Name) > 0 then
-          Svg.Position.X := DeleteBtnX;
-      end
-      else if FIPItems[i].Children[j] is TLine then
-      begin
-        Line := TLine(FIPItems[i].Children[j]);
-        if NeedAdjustWidth then
-          Line.Width := ItemWidth - 16;
-      end;
-    end;
-  end;
-
-  addIPtipbtn.Width := ItemWidth;
-  addIPtipbtn.Position.X := 8;
   addIPtipbtn.Position.Y := TotalHeight;
+end;
+
+procedure Tmainform.ApplyIPItemMetrics(IPItem: TRectangle);
+var
+  W: Single;
+  Child: TFmxObject;
+  Lbl: TLabel;
+  Svg: TSkSvg;
+begin
+  if (IPItem = nil) or (IPItem.Width <= 123) then
+    Exit;
+
+  W := IPItem.Width;
+
+  for var k := 0 to IPItem.ChildrenCount - 1 do
+  begin
+    Child := IPItem.Children[k];
+
+    if Child is TLabel then
+    begin
+      Lbl := TLabel(Child);
+      if Pos('IPtip', Lbl.Name) > 0 then
+        Lbl.Width := W - 123;
+    end
+    else if Child is TSkSvg then
+    begin
+      Svg := TSkSvg(Child);
+      if Pos('edit', Svg.Name) > 0 then
+        Svg.Position.X := W - 81
+      else if Pos('delete', Svg.Name) > 0 then
+        Svg.Position.X := W - 45;
+    end
+    else if Child is TLine then
+      TLine(Child).Width := W - 16;
+  end;
+end;
+
+procedure Tmainform.RelayoutIPItems;
+begin
+  ApplyIPItemMetrics(localIPitem);
+
+  for var k := 0 to FIPItems.Count - 1 do
+    ApplyIPItemMetrics(FIPItems[k]);
 end;
 
 procedure Tmainform.AddIPAlias(const Name, IP: string);
@@ -1182,7 +1195,7 @@ begin
   LoadIPAliases;
 end;
 
-// ================== ÊÂ¼ş´¦Àí ==================
+// ================== äº‹ä»¶å¤„ç† ==================
 procedure Tmainform.backgroundMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Single);
 begin
@@ -1247,42 +1260,30 @@ end;
 
 procedure Tmainform.ctrlbtnMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
-  if Sender is TSksvg then
-  begin
-    if (Sender = pinimage) and FIsTopMost then
-      Exit;
-
-    (Sender as TSksvg).Opacity := 1;
-  end;
+  HighlightMouseMove(Sender, Shift, X, Y);
 end;
 
 procedure Tmainform.ctrlbtnMouseLeave(Sender: TObject);
 begin
-  if Sender is TSksvg then
-  begin
-    if (Sender = pinimage) and FIsTopMost then
-      Exit;
-
-    (Sender as TSksvg).Opacity := 0.6;
-  end;
+  HighlightMouseLeave(Sender);
 end;
 
 procedure Tmainform.appcardClosePopup(Sender: TObject);
 begin
-  websitebtn.Fill.Color := $FFFF4F4F;
+  ApplyNormal(websitebtn);
   FappiconEffect := True;
 
   if appicon.IsMouseOver then
   begin
-    appicon.Opacity := 0.9;
-    appiconGlowEffect.Opacity := 0.8;
-    appiconGlowEffect.Enabled := True;
+    FHoverCtrl := appicon;
+    FLastAppliedCtrl := nil;
+    ApplyHover(appicon);
   end
   else
   begin
-    appicon.Opacity := 0.8;
-    appiconGlowEffect.Opacity := 0.6;
-    appiconGlowEffect.Enabled := False;
+    if FHoverCtrl = appicon then
+      FHoverCtrl := nil;
+    ApplyNormal(appicon);
   end;
 end;
 
@@ -1293,23 +1294,19 @@ begin
   appicon.Opacity := 1;
   appiconGlowEffect.Opacity := 1;
   appiconGlowEffect.Enabled := True;
+  FHoverCtrl := appicon;
+  FLastAppliedCtrl := nil;
 end;
 
 procedure Tmainform.appiconMouseLeave(Sender: TObject);
 begin
-  if FappiconEffect = False then Exit;
-  appicon.Opacity := 0.8;
-  appiconGlowEffect.Opacity := 0.6;
-  appiconGlowEffect.Enabled := False;
+  HighlightMouseLeave(Sender);
 end;
 
 procedure Tmainform.appiconMouseMove(Sender: TObject; Shift: TShiftState; X,
   Y: Single);
 begin
-  if FappiconEffect = False then Exit;
-  appicon.Opacity := 0.9;
-  appiconGlowEffect.Opacity := 0.8;
-  appiconGlowEffect.Enabled := True;
+  HighlightMouseMove(Sender, Shift, X, Y);
 end;
 
 procedure Tmainform.FormCreate(Sender: TObject);
@@ -1342,7 +1339,7 @@ begin
 
   homelistdown.Visible := True;
   homelistup.Visible := False;
-  localIPlabel.Text := 'ÕıÔÚ»ñÈ¡±¾»úIPµØÖ·...';
+  localIPlabel.Text := 'æ­£åœ¨è·å–æœ¬æœºIPåœ°å€...';
   TThread.CreateAnonymousThread(
     procedure
     var
@@ -1358,7 +1355,7 @@ begin
 
   SetActiveSidebarButton(homebtn);
 
-  // ¶ÁÈ¡ÖÃ¶¥ÉèÖÃ£¨ÄÚÁªÔ­ LoadTopMostSetting£©
+  // è¯»å–ç½®é¡¶è®¾ç½®ï¼ˆå†…è”åŸ LoadTopMostSettingï¼‰
   TopMostStr := LoadConfigFromFile('Window', 'TopMost', '');
   FIsTopMost := StrToBoolDef(TopMostStr, False);
 
@@ -1392,6 +1389,10 @@ begin
   FCurrentActionType := '';
   FResponseProcessed := False;
 
+  FPressedCtrl := nil;
+  FHoverCtrl := nil;
+  FLastAppliedCtrl := nil;
+
   CountStr := LoadConfigFromFile('Update', 'StartupCount', '0');
   StartupCount := StrToIntDef(CountStr, 0);
   if StartupCount < 10 then
@@ -1404,7 +1405,7 @@ begin
   LoadUserConfig;
   UpdateAllUsernameDisplays;
 
-  // ¶ÁÈ¡ Skia ÉèÖÃ£¨ÄÚÁªÔ­ LoadSkiaSetting£©
+  // è¯»å– Skia è®¾ç½®ï¼ˆå†…è”åŸ LoadSkiaSettingï¼‰
   var SkiaStr := LoadConfigFromFile('Graphics', 'SkiaEnabled', '');
   skiaswitch.IsChecked := StrToBoolDef(SkiaStr, True);
 
@@ -1430,40 +1431,12 @@ end;
 
 procedure Tmainform.sidebarbtnMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
-  if Sender is TControl then
-  begin
-    if Sender = sendbtn then
-      sendbtn.Svg.OverrideColor := $FFFF4F4F
-    else if Sender = endbtn then
-      endbtn.Svg.OverrideColor := $FFFF4F4F
-    else if Sender = cmdbtn then
-      cmdbtn.Svg.OverrideColor := $FFFF4F4F
-    else if Sender = homebtn then
-      homebtn.Svg.OverrideColor := $FFFF4F4F
-    else if Sender = mobilebtn then
-      mobilebtn.Svg.OverrideColor := $FFFF4F4F
-    else if Sender = settingsbtn then
-      settingsbtn.Svg.OverrideColor := $FFFF4F4F;
-  end;
+  HighlightMouseMove(Sender, Shift, X, Y);
 end;
 
 procedure Tmainform.sidebarbtnMouseLeave(Sender: TObject);
 begin
-  if (Sender is TControl) and (Sender <> FActiveSidebarButton) then
-  begin
-    if Sender = sendbtn then
-      sendbtn.Svg.OverrideColor := 0
-    else if Sender = endbtn then
-      endbtn.Svg.OverrideColor := 0
-    else if Sender = cmdbtn then
-      cmdbtn.Svg.OverrideColor := 0
-    else if Sender = homebtn then
-      homebtn.Svg.OverrideColor := 0
-    else if Sender = mobilebtn then
-      mobilebtn.Svg.OverrideColor := 0
-    else if Sender = settingsbtn then
-      settingsbtn.Svg.OverrideColor := 0;
-  end;
+  HighlightMouseLeave(Sender);
 end;
 
 procedure Tmainform.skiaswitchSwitch(Sender: TObject);
@@ -1479,107 +1452,374 @@ begin
   end;
 end;
 
+// ================== å…¨å±€é«˜äº®çŠ¶æ€æœº ==================
+
+function Tmainform.GetHighlightProfile(const ACtrl: TControl): THighlightProfile;
+begin
+  Result := hpNone;
+  if ACtrl = nil then
+    Exit;
+
+  if ACtrl is TRectangle then
+  begin
+    if (ACtrl = homesendbtn) or (ACtrl = homelistbtn) or (ACtrl = homeendbtn) or
+       (ACtrl = homecmdbtn) or (ACtrl = websitebtn) then
+      Result := hpHomeRect;
+  end
+  else if ACtrl is TCircle then
+  begin
+    if (ACtrl = homelocalIPbtn) or (ACtrl = homedonatebtn) or
+       (ACtrl = homegithubbtn) or (ACtrl = homecheckupdatebtn) then
+      Result := hpHomeCircle;
+  end
+  else if ACtrl is TSkSvg then
+  begin
+    if (ACtrl = sendbtn) or (ACtrl = endbtn) or (ACtrl = cmdbtn) or
+       (ACtrl = homebtn) or (ACtrl = mobilebtn) or (ACtrl = settingsbtn) then
+      Result := hpSidebarIcon
+    else if (ACtrl = minimizeimage) or (ACtrl = closeimage) or (ACtrl = pinimage) then
+      Result := hpCaptionBtn
+    else if (ACtrl = backfromlocalIPbtn) or (ACtrl = backfromdonatebtn) or
+            (ACtrl = backfromchangeusernamebtn) or (ACtrl = backfromchangeIPlistbtn) then
+      Result := hpBackIcon
+    else if (Pos('edit', ACtrl.Name) > 0) or (Pos('delete', ACtrl.Name) > 0) then
+      Result := hpTipIcon;
+  end
+  else if ACtrl is TImage then
+  begin
+    if ACtrl = appicon then
+      Result := hpAppIcon;
+  end;
+end;
+
+function Tmainform.InsideClient(const ACtrl: TControl; X, Y: Single): Boolean;
+begin
+  Result := (X >= 0) and (Y >= 0) and (X <= ACtrl.Width) and (Y <= ACtrl.Height);
+end;
+
+procedure Tmainform.ApplyHighlight(const ACtrl: TControl; const AState: THighlightState);
+begin
+  case GetHighlightProfile(ACtrl) of
+    hpNone:
+      ;
+
+    hpHomeRect:
+      case AState of
+        hlsNormal:
+          if (ACtrl = homelistbtn) and homelistpopup.IsOpen then
+            TRectangle(ACtrl).Fill.Color := $FFE04141
+          else
+            TRectangle(ACtrl).Fill.Color := $FFFF4F4F;
+        hlsHover:
+          TRectangle(ACtrl).Fill.Color := $FFE04141;
+        hlsPressed:
+          TRectangle(ACtrl).Fill.Color := $FFFF7E7E;
+      end;
+
+    hpHomeCircle:
+      case AState of
+        hlsNormal:
+          TCircle(ACtrl).Opacity := 0.2;
+        hlsHover:
+          TCircle(ACtrl).Opacity := 0.4;
+        hlsPressed:
+          TCircle(ACtrl).Opacity := 0.1;
+      end;
+
+    hpSidebarIcon:
+      case AState of
+        hlsNormal:
+          if ACtrl <> FActiveSidebarButton then
+            TSkSvg(ACtrl).Svg.OverrideColor := 0;
+        hlsHover:
+          TSkSvg(ACtrl).Svg.OverrideColor := $FFFF4F4F;
+        hlsPressed:
+          TSkSvg(ACtrl).Svg.OverrideColor := $FFFF4F4F;
+      end;
+
+    hpCaptionBtn:
+      if (ACtrl = pinimage) and FIsTopMost then
+      begin
+        pinimage.Opacity := 1;
+        pinimage.Svg.OverrideColor := $FFFF4F4F;
+      end
+      else
+        case AState of
+          hlsNormal:
+            TSkSvg(ACtrl).Opacity := 0.6;
+          hlsHover:
+            TSkSvg(ACtrl).Opacity := 1;
+          hlsPressed:
+            TSkSvg(ACtrl).Opacity := 1;
+        end;
+
+    hpBackIcon:
+      case AState of
+        hlsNormal:
+          TSkSvg(ACtrl).Opacity := 0.6;
+        hlsHover:
+          TSkSvg(ACtrl).Opacity := 1.0;
+        hlsPressed:
+          TSkSvg(ACtrl).Opacity := 1.0;
+      end;
+
+    hpTipIcon:
+      case AState of
+        hlsNormal:
+          TSkSvg(ACtrl).Svg.OverrideColor := 0;
+        hlsHover, hlsPressed:
+          if Pos('edit', ACtrl.Name) > 0 then
+            TSkSvg(ACtrl).Svg.OverrideColor := $FF4FFF4F
+          else if Pos('delete', ACtrl.Name) > 0 then
+            TSkSvg(ACtrl).Svg.OverrideColor := $FFFF4F4F;
+      end;
+
+    hpAppIcon:
+      if FappiconEffect then
+        case AState of
+          hlsNormal:
+            begin
+              appicon.Opacity := 0.8;
+              appiconGlowEffect.Opacity := 0.6;
+              appiconGlowEffect.Enabled := False;
+            end;
+          hlsHover, hlsPressed:
+            begin
+              appicon.Opacity := 0.9;
+              appiconGlowEffect.Opacity := 0.8;
+              appiconGlowEffect.Enabled := True;
+            end;
+        end;
+  end;
+end;
+
+procedure Tmainform.ApplyNormal(const ACtrl: TControl);
+begin
+  ApplyHighlight(ACtrl, hlsNormal);
+
+  if FLastAppliedCtrl = ACtrl then
+    FLastAppliedCtrl := nil;
+end;
+
+procedure Tmainform.ResetHighlight(const ACtrl: TControl);
+begin
+  if ACtrl = nil then
+    Exit;
+
+  if FHoverCtrl = ACtrl then
+    FHoverCtrl := nil;
+
+  if FPressedCtrl = ACtrl then
+    FPressedCtrl := nil;
+
+  FLastAppliedCtrl := nil;
+  ApplyNormal(ACtrl);
+end;
+
+procedure Tmainform.ApplyHover(const ACtrl: TControl);
+begin
+  if FLastAppliedCtrl = ACtrl then
+    Exit;
+
+  ApplyHighlight(ACtrl, hlsHover);
+  FLastAppliedCtrl := ACtrl;
+end;
+
+procedure Tmainform.ApplyPressed(const ACtrl: TControl);
+begin
+  ApplyHighlight(ACtrl, hlsPressed);
+  FLastAppliedCtrl := ACtrl;
+end;
+
+procedure Tmainform.ClearPressedState;
+begin
+  if FPressedCtrl <> nil then
+  begin
+    ApplyNormal(FPressedCtrl);
+    FPressedCtrl := nil;
+  end;
+end;
+
+procedure Tmainform.SetHoverCtrl(ANewHover: TControl);
+begin
+  if FHoverCtrl = ANewHover then
+    Exit;
+
+  if (FHoverCtrl <> nil) and (FHoverCtrl <> FPressedCtrl) then
+    ApplyNormal(FHoverCtrl);
+
+  FHoverCtrl := ANewHover;
+end;
+
+// ================== å››ä¸ªé€šç”¨é¼ æ ‡å…¥å£ ==================
+
+procedure Tmainform.HighlightMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Single);
+var
+  C: TControl;
+begin
+  if Button <> TMouseButton.mbLeft then
+    Exit;
+
+  if not (Sender is TControl) then
+    Exit;
+
+  C := Sender as TControl;
+
+  SetHoverCtrl(nil);
+  ClearPressedState;
+
+  if C = homelistbtn then
+  begin
+    FHoverCtrl := C;
+    ApplyHover(C);
+    Exit;
+  end;
+
+  FPressedCtrl := C;
+  FHoverCtrl := C;
+  ApplyPressed(C);
+end;
+
+procedure Tmainform.HighlightMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
+var
+  C: TControl;
+begin
+  if not (Sender is TControl) then
+    Exit;
+
+  C := Sender as TControl;
+
+  if GetHighlightProfile(C) = hpNone then
+    Exit;
+
+  SetHoverCtrl(C);
+
+  if C = homelistbtn then
+  begin
+    if InsideClient(C, X, Y) then
+      ApplyHover(C);
+    Exit;
+  end;
+
+  if not (ssLeft in Shift) then
+  begin
+    ClearPressedState;
+
+    if InsideClient(C, X, Y) then
+      ApplyHover(C)
+    else
+    begin
+      if C = FHoverCtrl then
+        FHoverCtrl := nil;
+      ApplyNormal(C);
+    end;
+    Exit;
+  end;
+
+  if (C = FPressedCtrl) and InsideClient(C, X, Y) then
+    ApplyPressed(C)
+  else if (FPressedCtrl = nil) and InsideClient(C, X, Y) then
+    ApplyHover(C)
+  else
+    ApplyNormal(C);
+end;
+
+procedure Tmainform.HighlightMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Single);
+var
+  C: TControl;
+begin
+  if Button <> TMouseButton.mbLeft then
+    Exit;
+
+  if not (Sender is TControl) then
+    Exit;
+
+  C := Sender as TControl;
+
+  ClearPressedState;
+
+  if C = FHoverCtrl then
+    ApplyHover(C)
+  else
+    ApplyNormal(C);
+end;
+
+procedure Tmainform.HighlightMouseLeave(Sender: TObject);
+var
+  C: TControl;
+begin
+  if not (Sender is TControl) then
+    Exit;
+
+  C := Sender as TControl;
+
+  if GetHighlightProfile(C) = hpNone then
+    Exit;
+
+  if C = FHoverCtrl then
+    FHoverCtrl := nil;
+
+  ApplyNormal(C);
+end;
+
+// ================== Home æŒ‰é’® ==================
+
 procedure Tmainform.HomeButtonMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
-  if Sender is TRectangle then
-  begin
-    if Sender = homelistbtn then
-    begin
-      TRectangle(Sender).Fill.Color := $FFE04141;
-      Exit;
-    end;
-
-    if ssLeft in Shift then
-    begin
-      if TRectangle(Sender).IsMouseOver then
-        TRectangle(Sender).Fill.Color := $FFFF7E7E
-      else
-        TRectangle(Sender).Fill.Color := $FFFF4F4F;
-    end
-    else
-    begin
-      TRectangle(Sender).Fill.Color := $FFE04141;
-    end;
-  end
-  else if Sender is TCircle then
-  begin
-    if ssLeft in Shift then
-    begin
-      if TCircle(Sender).IsMouseOver then
-        TCircle(Sender).Opacity := 0.1
-      else
-        TCircle(Sender).Opacity := 0.2;
-    end
-    else
-    begin
-      TCircle(Sender).Opacity := 0.4;
-    end;
-  end;
+  HighlightMouseMove(Sender, Shift, X, Y);
 end;
 
 procedure Tmainform.HomeButtonMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Single);
 begin
-  if Button <> TMouseButton.mbLeft then
-    Exit;
-
-  if Sender is TRectangle then
-  begin
-    if Sender = homelistbtn then
-      TRectangle(Sender).Fill.Color := $FFE04141
-    else
-      TRectangle(Sender).Fill.Color := $FFFF4F4F;
-  end
-  else if Sender is TCircle then
-  begin
-    TCircle(Sender).Opacity := 0.2;
-  end;
+  HighlightMouseUp(Sender, Button, Shift, X, Y);
 end;
 
 procedure Tmainform.homelistpopupClosePopup(Sender: TObject);
 begin
   homelistup.Visible := False;
   homelistdown.Visible := True;
-  homeendbtn.Fill.Color := $FFFF4F4F;
-  homecmdbtn.Fill.Color := $FFFF4F4F;
+
+  FLastAppliedCtrl := nil;
+  ApplyNormal(homeendbtn);
+  ApplyNormal(homecmdbtn);
 
   if homelistbtn.IsMouseOver then
-    homelistbtn.Fill.Color := $FFE04141
+  begin
+    FHoverCtrl := homelistbtn;
+    ApplyHover(homelistbtn);
+  end
   else
-    homelistbtn.Fill.Color := $FFFF4F4F;
+  begin
+    if FHoverCtrl = homelistbtn then
+      FHoverCtrl := nil;
+    ApplyNormal(homelistbtn);
+  end;
 end;
 
 procedure Tmainform.HomeButtonMouseLeave(Sender: TObject);
 begin
-  if Sender is TRectangle then
-  begin
-    if (Sender = homelistbtn) and homelistpopup.IsOpen then
-    begin
-      TRectangle(Sender).Fill.Color := $FFE04141;
-      Exit;
-    end;
-
-    TRectangle(Sender).Fill.Color := $FFFF4F4F;
-  end
-  else if Sender is TCircle then
-  begin
-    TCircle(Sender).Opacity := 0.2;
-  end;
+  HighlightMouseLeave(Sender);
 end;
 
-procedure Tmainform.HomeButtonMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+procedure Tmainform.HomeButtonMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Single);
 begin
-  if (Sender is TRectangle) and (Button = TMouseButton.mbLeft) then
-  begin
-    if Sender = homelistbtn then
-      Exit;
+  HighlightMouseDown(Sender, Button, Shift, X, Y);
+end;
 
-    TRectangle(Sender).Fill.Color := $FFFF7E7E;
-  end
-  else if (Sender is TCircle) and (Button = TMouseButton.mbLeft) then
-  begin
-    TCircle(Sender).Opacity := 0.1;
-  end;
+procedure Tmainform.iconMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Single);
+begin
+  HighlightMouseDown(Sender, Button, Shift, X, Y);
+end;
+
+procedure Tmainform.iconMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Single);
+begin
+  HighlightMouseUp(Sender, Button, Shift, X, Y);
 end;
 
 procedure Tmainform.HomeButtonClick(Sender: TObject);
@@ -1608,7 +1848,7 @@ begin
   end
   else if Sender = homecheckupdatebtn then
   begin
-    CheckForUpdate(True);  // ÓÃ»§µã»÷¼ì²é¸üĞÂ£¬»áµ¯´°ÌáÊ¾
+    CheckForUpdate(True);  // ç”¨æˆ·ç‚¹å‡»æ£€æŸ¥æ›´æ–°ï¼Œä¼šå¼¹çª—æç¤º
   end
   else if Sender = homelocalIPbtn then
   begin
@@ -1660,18 +1900,12 @@ end;
 
 procedure Tmainform.backbtnMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
-  if Sender is TSksvg then
-  begin
-    (Sender as TSksvg).Opacity := 1.0;
-  end;
+  HighlightMouseMove(Sender, Shift, X, Y);
 end;
 
 procedure Tmainform.backbtnMouseLeave(Sender: TObject);
 begin
-  if Sender is TSksvg then
-  begin
-    (Sender as TSksvg).Opacity := 0.6;
-  end;
+  HighlightMouseLeave(Sender);
 end;
 
 procedure Tmainform.backbtnClick(Sender: TObject);
@@ -1690,7 +1924,7 @@ procedure Tmainform.refreshlocalIPbtnClick(Sender: TObject);
 begin
   localIPlabel.Text := GetIPAddressInfo;
 
-  refreshlocalIPbtn.Text := 'ÒÑË¢ĞÂ';
+  refreshlocalIPbtn.Text := 'å·²åˆ·æ–°';
   refreshlocalIPbtn.Enabled := False;
 
   TThread.CreateAnonymousThread(
@@ -1700,7 +1934,7 @@ begin
       TThread.Queue(nil,
         procedure
         begin
-          refreshlocalIPbtn.Text := 'Ë¢ĞÂ';
+          refreshlocalIPbtn.Text := 'åˆ·æ–°';
           refreshlocalIPbtn.Enabled := True;
         end);
     end).Start;
@@ -1714,7 +1948,7 @@ begin
   begin
     ClipboardService.SetClipboard(localIPlabel.Text);
 
-    copylocalIPbtn.Text := 'ÒÑ¸´ÖÆ';
+    copylocalIPbtn.Text := 'å·²å¤åˆ¶';
     copylocalIPbtn.Enabled := False;
 
     TThread.CreateAnonymousThread(
@@ -1724,14 +1958,14 @@ begin
         TThread.Queue(nil,
           procedure
           begin
-            copylocalIPbtn.Text := '¸´ÖÆ';
+            copylocalIPbtn.Text := 'å¤åˆ¶';
             copylocalIPbtn.Enabled := True;
           end);
       end).Start;
   end
   else
   begin
-    TDialogService.MessageDialog('ÎŞ·¨·ÃÎÊ¼ôÌù°å',
+    TDialogService.MessageDialog('æ— æ³•è®¿é—®å‰ªè´´æ¿',
       TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
   end;
 end;
@@ -1743,14 +1977,14 @@ begin
   InputText := newusernametext.Text.Trim;
 
   if InputText = '' then
-    FCurrentUsername := 'Ä¬ÈÏÓÃ»§'
+    FCurrentUsername := 'é»˜è®¤ç”¨æˆ·'
   else
     FCurrentUsername := InputText;
 
   SaveUserConfig;
   UpdateAllUsernameDisplays;
 
-  TDialogService.MessageDialog('ÓÃ»§ÃûÒÑ¸ü¸ÄÎª: ' + FCurrentUsername,
+  TDialogService.MessageDialog('ç”¨æˆ·åå·²æ›´æ”¹ä¸º: ' + FCurrentUsername,
     TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
 
   newusernametext.Text := '';
@@ -1796,17 +2030,14 @@ begin
   end;
 end;
 
-// ================== °´Å¥Ğ§¹ûÊÂ¼ş ==================
+// ================== æŒ‰é’®æ•ˆæœäº‹ä»¶ ==================
 procedure Tmainform.ctrlIPtipbtnMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
+  HighlightMouseMove(Sender, Shift, X, Y);
+
   if (Sender is TSkSvg) then
   begin
     var Svg := TSkSvg(Sender);
-
-    if Pos('edit', Svg.Name) > 0 then
-      Svg.Svg.OverrideColor := $FF4FFF4F
-    else if Pos('delete', Svg.Name) > 0 then
-      Svg.Svg.OverrideColor := $FFFF4F4F;
 
     if Assigned(Svg.Parent) and (Svg.Parent is TRectangle) then
     begin
@@ -1819,15 +2050,13 @@ end;
 
 procedure Tmainform.ctrlIPtipbtnMouseLeave(Sender: TObject);
 begin
-  if Sender is TSkSvg then
-  begin
-    var Svg := TSkSvg(Sender);
-    Svg.Svg.OverrideColor := 0;
-  end;
+  HighlightMouseLeave(Sender);
 end;
 
 procedure Tmainform.IPitemMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single);
 begin
+  HighlightMouseMove(Sender, Shift, X, Y);
+
   if (Sender is TRectangle) then
   begin
     var Rect := TRectangle(Sender);
@@ -1845,8 +2074,16 @@ begin
   end;
 end;
 
+procedure Tmainform.IPitemResize(Sender: TObject);
+begin
+  if Sender is TRectangle then
+    ApplyIPItemMetrics(TRectangle(Sender));
+end;
+
 procedure Tmainform.IPitemMouseLeave(Sender: TObject);
 begin
+  HighlightMouseLeave(Sender);
+
   if Sender is TRectangle then
   begin
     var Rect := TRectangle(Sender);
@@ -1914,7 +2151,7 @@ begin
     Exit;
   end;
 
-  DoEditIPAliasInput(Index, FIPAliases[Index].Name, FIPAliases[Index].IP);
+  DoEditIPAliasInput(Index, FIPAliases[Index].Name, FIPAliases[Index].IP, Sender);
 end;
 
 procedure Tmainform.DeleteIPClick(Sender: TObject);
@@ -1931,13 +2168,16 @@ begin
       Exit;
     end;
 
-    TDialogService.MessageDialog('È·¶¨ÒªÉ¾³ı¸ÃÌáÊ¾´ÊÂğ£¿',
+    TDialogService.MessageDialog('ç¡®å®šè¦åˆ é™¤è¯¥æç¤ºè¯å—ï¼Ÿ',
       TMsgDlgType.mtConfirmation,
       [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo],
       TMsgDlgBtn.mbNo,
       0,
       procedure(const AResult: TModalResult)
       begin
+        if Sender is TSkSvg then
+          ResetHighlight(TSkSvg(Sender));
+
         if AResult = mrYes then
         begin
           FIPAliases.Delete(Index);
@@ -1948,7 +2188,7 @@ begin
   end;
 end;
 
-// ================== ´¦ÀíÄ¿±êIP ==================
+// ================== å¤„ç†ç›®æ ‡IP ==================
 function Tmainform.ValidateAndGetTargetIP(const InputText: string; out TargetIP: string): Boolean;
 begin
   Result := False;
@@ -1956,12 +2196,12 @@ begin
 
   if TargetIP = '' then
   begin
-    TDialogService.MessageDialog('ÇëÊäÈëÄ¿±êIPµØÖ·»òÌáÊ¾´Ê£¡',
+    TDialogService.MessageDialog('è¯·è¾“å…¥ç›®æ ‡IPåœ°å€æˆ–æç¤ºè¯ï¼',
       TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     Exit;
   end;
 
-  if TargetIP = '±¾µØ»Ø»·' then
+  if TargetIP = 'æœ¬åœ°å›ç¯' then
   begin
     TargetIP := '127.0.0.1';
     Result := True;
@@ -1978,7 +2218,7 @@ begin
 
     if not ValidateIPAddress(TargetIP) then
     begin
-      TDialogService.MessageDialog('ÇëÊäÈëÓĞĞ§µÄIPv4µØÖ·»òÌáÊ¾´Ê£¡',
+      TDialogService.MessageDialog('è¯·è¾“å…¥æœ‰æ•ˆçš„IPv4åœ°å€æˆ–æç¤ºè¯ï¼',
         TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
       Exit;
     end;
@@ -1987,18 +2227,18 @@ begin
   Result := True;
 end;
 
-// ================== ¼ì²é±¾µØÍøÂç ==================
+// ================== æ£€æŸ¥æœ¬åœ°ç½‘ç»œ ==================
 function Tmainform.CheckLocalNetworkAvailable: Boolean;
 begin
   Result := GStack.LocalAddresses.Count > 0;
   if not Result then
   begin
-    TDialogService.MessageDialog('Î´ÕÒµ½¿ÉÓÃIP£¬Çë¼ì²éÍøÂçÉèÖÃ',
+    TDialogService.MessageDialog('æœªæ‰¾åˆ°å¯ç”¨IPï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®',
       TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
   end;
 end;
 
-// ================== ½ûÓÃËùÓĞ·¢ËÍ°´Å¥ ==================
+// ================== ç¦ç”¨æ‰€æœ‰å‘é€æŒ‰é’® ==================
 procedure Tmainform.DisableSendButtons;
 begin
   sendmsgbtn.Enabled := False;
@@ -2006,7 +2246,7 @@ begin
   sendcmdbtn.Enabled := False;
 end;
 
-// ================== ÆôÓÃËùÓĞ·¢ËÍ°´Å¥ ==================
+// ================== å¯ç”¨æ‰€æœ‰å‘é€æŒ‰é’® ==================
 procedure Tmainform.EnableSendButtons;
 begin
   sendmsgbtn.Enabled := True;
@@ -2014,7 +2254,7 @@ begin
   sendcmdbtn.Enabled := True;
 end;
 
-// ================== ÑÓ³Ù3Ãë»Ö¸´·¢ËÍ°´Å¥ ==================
+// ================== å»¶è¿Ÿ3ç§’æ¢å¤å‘é€æŒ‰é’® ==================
 procedure Tmainform.ResetActionButton;
 begin
   if Assigned(FCurrentActionBtn) then
@@ -2029,13 +2269,13 @@ begin
             if Assigned(FCurrentActionBtn) then
             begin
               if FCurrentActionType = 'send' then
-                FCurrentActionBtn.Text := '·¢ËÍÏûÏ¢'
+                FCurrentActionBtn.Text := 'å‘é€æ¶ˆæ¯'
               else if FCurrentActionType = 'end' then
-                FCurrentActionBtn.Text := '½áÊøÏûÏ¢'
+                FCurrentActionBtn.Text := 'ç»“æŸæ¶ˆæ¯'
               else if FCurrentActionType = 'cmd' then
-                FCurrentActionBtn.Text := '·¢ËÍcmdÃüÁî'
+                FCurrentActionBtn.Text := 'å‘é€cmdå‘½ä»¤'
               else
-                FCurrentActionBtn.Text := '·¢ËÍUDP';
+                FCurrentActionBtn.Text := 'å‘é€UDP';
 
               FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Black;
               EnableSendButtons;
@@ -2049,7 +2289,7 @@ begin
   end;
 end;
 
-// ================== mainUDP½ÓÊÕ´¦Àí ==================
+// ================== mainUDPæ¥æ”¶å¤„ç† ==================
 procedure Tmainform.mainUDPUDPRead(AThread: TIdUDPListenerThread;
   const AData: TIdBytes; ABinding: TIdSocketHandle);
 var
@@ -2061,34 +2301,34 @@ var
 begin
   ReceivedText := IndyTextEncoding_UTF8.GetString(AData).Trim;
 
-  // °´ĞĞ·Ö¸î
+  // æŒ‰è¡Œåˆ†å‰²
   Lines := ReceivedText.Split([#10]);
 
   if Length(Lines) < 2 then
     Exit;
 
-  // === µÚ1ĞĞ£ºRequestID ===
+  // === ç¬¬1è¡Œï¼šRequestID ===
   RequestID := Trim(Lines[0]);
 
   if RequestID <> FCurrentRequestID then
     Exit;
 
-  // === µÚ2ĞĞ£ºStatus ===
+  // === ç¬¬2è¡Œï¼šStatus ===
   Status := Trim(Lines[1]);
 
   Timeout.Enabled := False;
 
-  // ========== ½áÊøÏûÏ¢ÌØÊâ´¦Àí ==========
+  // ========== ç»“æŸæ¶ˆæ¯ç‰¹æ®Šå¤„ç† ==========
   if FCurrentActionType = 'end' then
   begin
     if Status = 'ERR' then
     begin
-      // Ö±½ÓÈ¡µÚ2ĞĞÖ®ºóµÄËùÓĞÄÚÈİ×÷Îª´íÎóĞÅÏ¢£¨±£³ÖÔ­Ê¼»»ĞĞ£©
+      // ç›´æ¥å–ç¬¬2è¡Œä¹‹åçš„æ‰€æœ‰å†…å®¹ä½œä¸ºé”™è¯¯ä¿¡æ¯ï¼ˆä¿æŒåŸå§‹æ¢è¡Œï¼‰
       ErrorMsg := '';
       for i := 2 to Length(Lines) - 1 do
       begin
         if ErrorMsg <> '' then
-          ErrorMsg := ErrorMsg + #10;  // ÓÃ #10 ¶ø²»ÊÇ sLineBreak
+          ErrorMsg := ErrorMsg + #10;  // ç”¨ #10 è€Œä¸æ˜¯ sLineBreak
         ErrorMsg := ErrorMsg + Lines[i];
       end;
       ErrorMsg := ErrorMsg.Trim;
@@ -2100,13 +2340,13 @@ begin
         begin
           if Assigned(FCurrentActionBtn) then
           begin
-            FCurrentActionBtn.Text := '¹Ø±ÕÏûÏ¢Ê§°Ü';
+            FCurrentActionBtn.Text := 'å…³é—­æ¶ˆæ¯å¤±è´¥';
             FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Red;
             Application.ProcessMessages;
             ResetActionButton;
           end;
 
-          TDialogService.MessageDialog('À´×Ô½ÓÊÕ¶ËµÄ´íÎó: ' + ErrorMsg,
+          TDialogService.MessageDialog('æ¥è‡ªæ¥æ”¶ç«¯çš„é”™è¯¯: ' + ErrorMsg,
             TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
         end);
 
@@ -2125,12 +2365,12 @@ begin
           begin
             if Count > 0 then
             begin
-              FCurrentActionBtn.Text := '³É¹¦¹Ø±Õ ' + IntToStr(Count) + ' ¸öÏûÏ¢´°¿Ú';
+              FCurrentActionBtn.Text := 'æˆåŠŸå…³é—­ ' + IntToStr(Count) + ' ä¸ªæ¶ˆæ¯çª—å£';
               FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Green;
             end
             else
             begin
-              FCurrentActionBtn.Text := 'Ã»ÓĞÕıÔÚÕ¹Ê¾µÄÏûÏ¢´°¿Ú';
+              FCurrentActionBtn.Text := 'æ²¡æœ‰æ­£åœ¨å±•ç¤ºçš„æ¶ˆæ¯çª—å£';
               FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Yellow;
             end;
             Application.ProcessMessages;
@@ -2142,12 +2382,12 @@ begin
       Exit;
     end;
 
-    // ½áÊøÏûÏ¢ÊÕµ½ "OK" »òÆäËû·ÇÊı×Ö ¡ú ¶ªÆú
+    // ç»“æŸæ¶ˆæ¯æ”¶åˆ° "OK" æˆ–å…¶ä»–éæ•°å­— â†’ ä¸¢å¼ƒ
     FCurrentRequestID := '';
     Exit;
   end;
 
-  // ========== Í¨ÓÃ´¦Àí£¨send / cmd£© ==========
+  // ========== é€šç”¨å¤„ç†ï¼ˆsend / cmdï¼‰ ==========
   if Status = 'OK' then
   begin
     FResponseProcessed := True;
@@ -2158,11 +2398,11 @@ begin
         if Assigned(FCurrentActionBtn) then
         begin
           if FCurrentActionType = 'send' then
-            FCurrentActionBtn.Text := '¶Ô·½ÒÑÈ·ÈÏÊÕµ½ÏûÏ¢'
+            FCurrentActionBtn.Text := 'å¯¹æ–¹å·²ç¡®è®¤æ”¶åˆ°æ¶ˆæ¯'
           else if FCurrentActionType = 'cmd' then
-            FCurrentActionBtn.Text := 'cmdÃüÁîÖ´ĞĞ³É¹¦'
+            FCurrentActionBtn.Text := 'cmdå‘½ä»¤æ‰§è¡ŒæˆåŠŸ'
           else
-            FCurrentActionBtn.Text := '²Ù×÷³É¹¦';
+            FCurrentActionBtn.Text := 'æ“ä½œæˆåŠŸ';
 
           FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Green;
           Application.ProcessMessages;
@@ -2176,12 +2416,12 @@ begin
 
   if Status = 'ERR' then
   begin
-    // Ö±½ÓÈ¡µÚ2ĞĞÖ®ºóµÄËùÓĞÄÚÈİ×÷Îª´íÎóĞÅÏ¢£¨±£³ÖÔ­Ê¼»»ĞĞ£©
+    // ç›´æ¥å–ç¬¬2è¡Œä¹‹åçš„æ‰€æœ‰å†…å®¹ä½œä¸ºé”™è¯¯ä¿¡æ¯ï¼ˆä¿æŒåŸå§‹æ¢è¡Œï¼‰
     ErrorMsg := '';
     for i := 2 to Length(Lines) - 1 do
     begin
       if ErrorMsg <> '' then
-        ErrorMsg := ErrorMsg + #10;  // ÓÃ #10 ¶ø²»ÊÇ sLineBreak
+        ErrorMsg := ErrorMsg + #10;  // ç”¨ #10 è€Œä¸æ˜¯ sLineBreak
       ErrorMsg := ErrorMsg + Lines[i];
     end;
     ErrorMsg := ErrorMsg.Trim;
@@ -2194,18 +2434,18 @@ begin
         if Assigned(FCurrentActionBtn) then
         begin
           if FCurrentActionType = 'send' then
-            FCurrentActionBtn.Text := 'ÏûÏ¢½ÓÊÕÊ§°Ü'
+            FCurrentActionBtn.Text := 'æ¶ˆæ¯æ¥æ”¶å¤±è´¥'
           else if FCurrentActionType = 'cmd' then
-            FCurrentActionBtn.Text := 'cmdÃüÁîÖ´ĞĞÊ§°Ü'
+            FCurrentActionBtn.Text := 'cmdå‘½ä»¤æ‰§è¡Œå¤±è´¥'
           else
-            FCurrentActionBtn.Text := '²Ù×÷Ê§°Ü';
+            FCurrentActionBtn.Text := 'æ“ä½œå¤±è´¥';
 
           FCurrentActionBtn.TextSettings.FontColor := TAlphaColorRec.Red;
           Application.ProcessMessages;
           ResetActionButton;
         end;
 
-        TDialogService.MessageDialog('À´×Ô½ÓÊÕ¶ËµÄ´íÎó: ' + ErrorMsg,
+        TDialogService.MessageDialog('æ¥è‡ªæ¥æ”¶ç«¯çš„é”™è¯¯: ' + ErrorMsg,
           TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
       end);
 
@@ -2213,11 +2453,11 @@ begin
     Exit;
   end;
 
-  // Î´Öª×´Ì¬£¬¶ªÆú
+  // æœªçŸ¥çŠ¶æ€ï¼Œä¸¢å¼ƒ
   FCurrentRequestID := '';
 end;
 
-// ================== mainUDPÒì³£´¦Àí ==================
+// ================== mainUDPå¼‚å¸¸å¤„ç† ==================
 procedure Tmainform.mainUDPUDPException(AThread: TIdUDPListenerThread;
   ABinding: TIdSocketHandle; const AMessage: string;
   const AExceptionClass: TClass);
@@ -2233,234 +2473,234 @@ begin
       case ErrorCode of
         10054, 104:
           begin
-            ButtonMsg := '½ÓÊÕ¶ËÎ´¾ÍĞ÷';
-            ErrorMsg := 'Ä¿±êÉè±¸µÄ½ÓÊÕ¶Ë³ÌĞòÎ´ÔËĞĞ£¬Á¬½Ó±»ÖØÖÃ';
+            ButtonMsg := 'æ¥æ”¶ç«¯æœªå°±ç»ª';
+            ErrorMsg := 'ç›®æ ‡è®¾å¤‡çš„æ¥æ”¶ç«¯ç¨‹åºæœªè¿è¡Œï¼Œè¿æ¥è¢«é‡ç½®';
           end;
         10061, 111:
           begin
-            ButtonMsg := 'Á¬½Ó±»¾Ü';
-            ErrorMsg := '¶Ô·½¾Ü¾øÁËÁ¬½Ó£¬Çë¼ì²é·À»ğÇ½ÉèÖÃ';
+            ButtonMsg := 'è¿æ¥è¢«æ‹’';
+            ErrorMsg := 'å¯¹æ–¹æ‹’ç»äº†è¿æ¥ï¼Œè¯·æ£€æŸ¥é˜²ç«å¢™è®¾ç½®';
           end;
         10060, 110:
           begin
-            ButtonMsg := 'ÏìÓ¦³¬Ê±';
-            ErrorMsg := 'µÈ´ı¶Ô·½ÏìÓ¦³¬Ê±£¬Çë¼ì²éÍøÂçÁ¬½Ó';
+            ButtonMsg := 'å“åº”è¶…æ—¶';
+            ErrorMsg := 'ç­‰å¾…å¯¹æ–¹å“åº”è¶…æ—¶ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè¿æ¥';
           end;
         10065, 113:
           begin
-            ButtonMsg := 'Ö÷»ú²»¿É´ï';
-            ErrorMsg := 'Ä¿±êÖ÷»ú²»¿É´ï£¬Çë¼ì²éIPµØÖ·ÊÇ·ñ¿ÉÓÃ';
+            ButtonMsg := 'ä¸»æœºä¸å¯è¾¾';
+            ErrorMsg := 'ç›®æ ‡ä¸»æœºä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥IPåœ°å€æ˜¯å¦å¯ç”¨';
           end;
         10051, 101:
           begin
-            ButtonMsg := 'ÍøÂç²»¿É´ï';
-            ErrorMsg := 'Ä¿±êÍøÂç²»¿É´ï£¬Çë¼ì²éÍøÂçÉèÖÃ';
+            ButtonMsg := 'ç½‘ç»œä¸å¯è¾¾';
+            ErrorMsg := 'ç›®æ ‡ç½‘ç»œä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®';
           end;
         10064, 112:
           begin
-            ButtonMsg := '¶Ô·½ÒÑÀëÏß';
-            ErrorMsg := 'Ä¿±êÖ÷»úÒÑ¹Ø»ú»òÀëÏß';
+            ButtonMsg := 'å¯¹æ–¹å·²ç¦»çº¿';
+            ErrorMsg := 'ç›®æ ‡ä¸»æœºå·²å…³æœºæˆ–ç¦»çº¿';
           end;
         10013, 13:
           begin
-            ButtonMsg := 'È¨ÏŞ²»×ã';
-            ErrorMsg := 'ÄúÎŞÈ¨·ÃÎÊ';
+            ButtonMsg := 'æƒé™ä¸è¶³';
+            ErrorMsg := 'æ‚¨æ— æƒè®¿é—®';
           end;
         10048, 98:
           begin
-            ButtonMsg := '¶Ë¿Ú±»Õ¼ÓÃ';
-            ErrorMsg := '¶Ë¿ÚÒÑ±»Õ¼ÓÃ£¬Çë¹Ø±ÕÕ¼ÓÃ³ÌĞò';
+            ButtonMsg := 'ç«¯å£è¢«å ç”¨';
+            ErrorMsg := 'ç«¯å£å·²è¢«å ç”¨ï¼Œè¯·å…³é—­å ç”¨ç¨‹åº';
           end;
         10049, 99:
           begin
-            ButtonMsg := 'µØÖ·ÎŞĞ§';
-            ErrorMsg := 'IPµØÖ·²»¿ÉÓÃ£¬Çë¼ì²éÊäÈëÊÇ·ñÕıÈ·';
+            ButtonMsg := 'åœ°å€æ— æ•ˆ';
+            ErrorMsg := 'IPåœ°å€ä¸å¯ç”¨ï¼Œè¯·æ£€æŸ¥è¾“å…¥æ˜¯å¦æ­£ç¡®';
           end;
         10040, 90:
           begin
-            ButtonMsg := 'Êı¾İ°ü¹ı´ó';
-            ErrorMsg := '·¢ËÍµÄÊı¾İ°ü³¬¹ı´óĞ¡ÏŞÖÆ';
+            ButtonMsg := 'æ•°æ®åŒ…è¿‡å¤§';
+            ErrorMsg := 'å‘é€çš„æ•°æ®åŒ…è¶…è¿‡å¤§å°é™åˆ¶';
           end;
         10004, 4:
           begin
-            ButtonMsg := '²Ù×÷ÖĞ¶Ï';
-            ErrorMsg := 'ÍøÂç²Ù×÷±»ÏµÍ³ÖĞ¶Ï';
+            ButtonMsg := 'æ“ä½œä¸­æ–­';
+            ErrorMsg := 'ç½‘ç»œæ“ä½œè¢«ç³»ç»Ÿä¸­æ–­';
           end;
         10014, 14:
           begin
-            ButtonMsg := 'ÏµÍ³´íÎó';
-            ErrorMsg := 'ÏµÍ³ÍøÂçµØÖ·´íÎó';
+            ButtonMsg := 'ç³»ç»Ÿé”™è¯¯';
+            ErrorMsg := 'ç³»ç»Ÿç½‘ç»œåœ°å€é”™è¯¯';
           end;
         10022, 22:
           begin
-            ButtonMsg := '²ÎÊı´íÎó';
-            ErrorMsg := 'ÍøÂç²ÎÊıÉèÖÃ´íÎó';
+            ButtonMsg := 'å‚æ•°é”™è¯¯';
+            ErrorMsg := 'ç½‘ç»œå‚æ•°è®¾ç½®é”™è¯¯';
           end;
         10024, 24:
           begin
-            ButtonMsg := 'ÏµÍ³×ÊÔ´²»×ã';
-            ErrorMsg := 'ÏµÍ³´ò¿ªÎÄ¼ş¹ı¶à£¬Çë¹Ø±ÕÒ»Ğ©³ÌĞò';
+            ButtonMsg := 'ç³»ç»Ÿèµ„æºä¸è¶³';
+            ErrorMsg := 'ç³»ç»Ÿæ‰“å¼€æ–‡ä»¶è¿‡å¤šï¼Œè¯·å…³é—­ä¸€äº›ç¨‹åº';
           end;
         10035, 11:
           begin
-            ButtonMsg := '²Ù×÷×èÈû';
-            ErrorMsg := 'ÍøÂç²Ù×÷ÔİÊ±ÎŞ·¨Íê³É£¬ÇëÉÔºóÖØÊÔ';
+            ButtonMsg := 'æ“ä½œé˜»å¡';
+            ErrorMsg := 'ç½‘ç»œæ“ä½œæš‚æ—¶æ— æ³•å®Œæˆï¼Œè¯·ç¨åé‡è¯•';
           end;
         10036, 115:
           begin
-            ButtonMsg := '²Ù×÷½øĞĞÖĞ';
-            ErrorMsg := 'ÍøÂç²Ù×÷ÕıÔÚ½øĞĞÖĞ';
+            ButtonMsg := 'æ“ä½œè¿›è¡Œä¸­';
+            ErrorMsg := 'ç½‘ç»œæ“ä½œæ­£åœ¨è¿›è¡Œä¸­';
           end;
         10037, 114:
           begin
-            ButtonMsg := '²Ù×÷ÒÑ¿ªÊ¼';
-            ErrorMsg := 'ÍøÂç²Ù×÷ÒÑÔÚ½øĞĞÖĞ';
+            ButtonMsg := 'æ“ä½œå·²å¼€å§‹';
+            ErrorMsg := 'ç½‘ç»œæ“ä½œå·²åœ¨è¿›è¡Œä¸­';
           end;
         10038, 88:
           begin
-            ButtonMsg := 'Ì×½Ó×Ö´íÎó';
-            ErrorMsg := 'ÍøÂçÌ×½Ó×ÖÎŞĞ§£¬ÇëÖØÆô³ÌĞò';
+            ButtonMsg := 'å¥—æ¥å­—é”™è¯¯';
+            ErrorMsg := 'ç½‘ç»œå¥—æ¥å­—æ— æ•ˆï¼Œè¯·é‡å¯ç¨‹åº';
           end;
         10039, 89:
           begin
-            ButtonMsg := 'µØÖ·È±Ê§';
-            ErrorMsg := 'ĞèÒªÖ¸¶¨Ä¿±êµØÖ·';
+            ButtonMsg := 'åœ°å€ç¼ºå¤±';
+            ErrorMsg := 'éœ€è¦æŒ‡å®šç›®æ ‡åœ°å€';
           end;
         10041, 41:
           begin
-            ButtonMsg := 'Ğ­Òé´íÎó';
-            ErrorMsg := 'ÍøÂçĞ­ÒéÀàĞÍ´íÎó';
+            ButtonMsg := 'åè®®é”™è¯¯';
+            ErrorMsg := 'ç½‘ç»œåè®®ç±»å‹é”™è¯¯';
           end;
         10042, 42:
           begin
-            ButtonMsg := 'Ğ­ÒéÑ¡Ïî´íÎó';
-            ErrorMsg := '²»Ö§³ÖµÄĞ­ÒéÑ¡Ïî';
+            ButtonMsg := 'åè®®é€‰é¡¹é”™è¯¯';
+            ErrorMsg := 'ä¸æ”¯æŒçš„åè®®é€‰é¡¹';
           end;
         10043, 43:
           begin
-            ButtonMsg := 'Ğ­Òé²»Ö§³Ö';
-            ErrorMsg := '²»Ö§³ÖµÄÍøÂçĞ­Òé';
+            ButtonMsg := 'åè®®ä¸æ”¯æŒ';
+            ErrorMsg := 'ä¸æ”¯æŒçš„ç½‘ç»œåè®®';
           end;
         10044, 44:
           begin
-            ButtonMsg := 'Ì×½Ó×Ö²»Ö§³Ö';
-            ErrorMsg := '²»Ö§³ÖµÄÌ×½Ó×ÖÀàĞÍ';
+            ButtonMsg := 'å¥—æ¥å­—ä¸æ”¯æŒ';
+            ErrorMsg := 'ä¸æ”¯æŒçš„å¥—æ¥å­—ç±»å‹';
           end;
         10045, 95:
           begin
-            ButtonMsg := '²Ù×÷²»Ö§³Ö';
-            ErrorMsg := '²»Ö§³ÖµÄÍøÂç²Ù×÷';
+            ButtonMsg := 'æ“ä½œä¸æ”¯æŒ';
+            ErrorMsg := 'ä¸æ”¯æŒçš„ç½‘ç»œæ“ä½œ';
           end;
         10046, 96:
           begin
-            ButtonMsg := 'Ğ­Òé×å²»Ö§³Ö';
-            ErrorMsg := '²»Ö§³ÖµÄĞ­Òé×å';
+            ButtonMsg := 'åè®®æ—ä¸æ”¯æŒ';
+            ErrorMsg := 'ä¸æ”¯æŒçš„åè®®æ—';
           end;
         10047, 97:
           begin
-            ButtonMsg := 'µØÖ·×å²»Ö§³Ö';
-            ErrorMsg := '²»Ö§³ÖµÄµØÖ·ÀàĞÍ';
+            ButtonMsg := 'åœ°å€æ—ä¸æ”¯æŒ';
+            ErrorMsg := 'ä¸æ”¯æŒçš„åœ°å€ç±»å‹';
           end;
         10050, 100:
           begin
-            ButtonMsg := 'ÍøÂç¶Ï¿ª';
-            ErrorMsg := 'ÍøÂçÁ¬½ÓÒÑ¶Ï¿ª';
+            ButtonMsg := 'ç½‘ç»œæ–­å¼€';
+            ErrorMsg := 'ç½‘ç»œè¿æ¥å·²æ–­å¼€';
           end;
         10052, 102:
           begin
-            ButtonMsg := 'ÍøÂçÖØÖÃ';
-            ErrorMsg := 'ÍøÂçÁ¬½Ó±»ÖØÖÃ';
+            ButtonMsg := 'ç½‘ç»œé‡ç½®';
+            ErrorMsg := 'ç½‘ç»œè¿æ¥è¢«é‡ç½®';
           end;
         10053, 103:
           begin
-            ButtonMsg := 'Á¬½ÓÖĞÖ¹';
-            ErrorMsg := 'Á¬½Ó±»ÖĞÖ¹';
+            ButtonMsg := 'è¿æ¥ä¸­æ­¢';
+            ErrorMsg := 'è¿æ¥è¢«ä¸­æ­¢';
           end;
         10055, 105:
           begin
-            ButtonMsg := '»º³åÇø²»×ã';
-            ErrorMsg := 'ÍøÂç»º³åÇø²»×ã£¬ÇëÉÔºóÖØÊÔ';
+            ButtonMsg := 'ç¼“å†²åŒºä¸è¶³';
+            ErrorMsg := 'ç½‘ç»œç¼“å†²åŒºä¸è¶³ï¼Œè¯·ç¨åé‡è¯•';
           end;
         10056, 106:
           begin
-            ButtonMsg := 'ÒÑÁ¬½Ó';
-            ErrorMsg := 'Ì×½Ó×ÖÒÑ´¦ÓÚÁ¬½Ó×´Ì¬';
+            ButtonMsg := 'å·²è¿æ¥';
+            ErrorMsg := 'å¥—æ¥å­—å·²å¤„äºè¿æ¥çŠ¶æ€';
           end;
         10057, 107:
           begin
-            ButtonMsg := 'Î´Á¬½Ó';
-            ErrorMsg := 'Ì×½Ó×ÖÎ´½¨Á¢Á¬½Ó';
+            ButtonMsg := 'æœªè¿æ¥';
+            ErrorMsg := 'å¥—æ¥å­—æœªå»ºç«‹è¿æ¥';
           end;
         10058, 108:
           begin
-            ButtonMsg := 'Á¬½ÓÒÑ¹Ø±Õ';
-            ErrorMsg := 'Á¬½ÓÒÑ±»¹Ø±Õ';
+            ButtonMsg := 'è¿æ¥å·²å…³é—­';
+            ErrorMsg := 'è¿æ¥å·²è¢«å…³é—­';
           end;
         10059, 109:
           begin
-            ButtonMsg := 'ÒıÓÃ¹ı¶à';
-            ErrorMsg := 'ÍøÂçÁ¬½ÓÒıÓÃ¹ı¶à';
+            ButtonMsg := 'å¼•ç”¨è¿‡å¤š';
+            ErrorMsg := 'ç½‘ç»œè¿æ¥å¼•ç”¨è¿‡å¤š';
           end;
         10062, 40:
           begin
-            ButtonMsg := 'Â·ÓÉÑ­»·';
-            ErrorMsg := '¼ì²âµ½Â·ÓÉÑ­»·';
+            ButtonMsg := 'è·¯ç”±å¾ªç¯';
+            ErrorMsg := 'æ£€æµ‹åˆ°è·¯ç”±å¾ªç¯';
           end;
         10063, 36:
           begin
-            ButtonMsg := 'Ãû³Æ¹ı³¤';
-            ErrorMsg := 'Ö÷»úÃû»òÂ·¾¶¹ı³¤';
+            ButtonMsg := 'åç§°è¿‡é•¿';
+            ErrorMsg := 'ä¸»æœºåæˆ–è·¯å¾„è¿‡é•¿';
           end;
         10091:
           begin
-            ButtonMsg := 'ÍøÂçÎ´¾ÍĞ÷';
-            ErrorMsg := 'ÍøÂç×ÓÏµÍ³Î´×¼±¸ºÃ';
+            ButtonMsg := 'ç½‘ç»œæœªå°±ç»ª';
+            ErrorMsg := 'ç½‘ç»œå­ç³»ç»Ÿæœªå‡†å¤‡å¥½';
           end;
         10092:
           begin
-            ButtonMsg := '°æ±¾²»Ö§³Ö';
-            ErrorMsg := 'Windows Sockets°æ±¾²»Ö§³Ö';
+            ButtonMsg := 'ç‰ˆæœ¬ä¸æ”¯æŒ';
+            ErrorMsg := 'Windows Socketsç‰ˆæœ¬ä¸æ”¯æŒ';
           end;
         10093:
           begin
-            ButtonMsg := 'ÍøÂçÎ´³õÊ¼»¯';
-            ErrorMsg := 'ÍøÂç×é¼şÎ´³õÊ¼»¯£¬ÇëÖØÆô³ÌĞò';
+            ButtonMsg := 'ç½‘ç»œæœªåˆå§‹åŒ–';
+            ErrorMsg := 'ç½‘ç»œç»„ä»¶æœªåˆå§‹åŒ–ï¼Œè¯·é‡å¯ç¨‹åº';
           end;
         10109:
           begin
-            ButtonMsg := '·şÎñ´íÎó';
-            ErrorMsg := 'ÍøÂç·şÎñ¹©Ó¦·½³õÊ¼»¯Ê§°Ü';
+            ButtonMsg := 'æœåŠ¡é”™è¯¯';
+            ErrorMsg := 'ç½‘ç»œæœåŠ¡ä¾›åº”æ–¹åˆå§‹åŒ–å¤±è´¥';
           end;
         11001, 2:
           begin
-            ButtonMsg := 'Ö÷»úÎ´ÕÒµ½';
-            ErrorMsg := 'ÎŞ·¨½âÎöÖ÷»úÃû£¬Çë¼ì²éDNSÉèÖÃ';
+            ButtonMsg := 'ä¸»æœºæœªæ‰¾åˆ°';
+            ErrorMsg := 'æ— æ³•è§£æä¸»æœºåï¼Œè¯·æ£€æŸ¥DNSè®¾ç½®';
           end;
         11002:
           begin
-            ButtonMsg := 'DNS´íÎó';
-            ErrorMsg := 'DNS½âÎöÊ§°Ü£¬ÇëÉÔºóÖØÊÔ';
+            ButtonMsg := 'DNSé”™è¯¯';
+            ErrorMsg := 'DNSè§£æå¤±è´¥ï¼Œè¯·ç¨åé‡è¯•';
           end;
         11003:
           begin
-            ButtonMsg := 'DNS´íÎó';
-            ErrorMsg := 'DNS½âÎö²»¿É»Ö¸´µÄ´íÎó';
+            ButtonMsg := 'DNSé”™è¯¯';
+            ErrorMsg := 'DNSè§£æä¸å¯æ¢å¤çš„é”™è¯¯';
           end;
         11004:
           begin
-            ButtonMsg := 'DNSÎŞ¼ÇÂ¼';
-            ErrorMsg := 'DNSÇëÇó³É¹¦µ«ÎŞ¼ÇÂ¼';
+            ButtonMsg := 'DNSæ— è®°å½•';
+            ErrorMsg := 'DNSè¯·æ±‚æˆåŠŸä½†æ— è®°å½•';
           end;
       else
         begin
-          ButtonMsg := '·¢ÉúÎ´Öª´íÎó';
-          ErrorMsg := 'Î´Öª´íÎó';
+          ButtonMsg := 'å‘ç”ŸæœªçŸ¥é”™è¯¯';
+          ErrorMsg := 'æœªçŸ¥é”™è¯¯';
         end;
       end;
 
-      DisplayMsg := 'ÏûÏ¢½ÓÊÕÊ§°Ü: ' + ErrorMsg + #13#10 +
-                    '´íÎóĞÅÏ¢: ' + AMessage + #13#10 +
-                    'Òì³£ÀàĞÍ: ' + AExceptionClass.ClassName;
+      DisplayMsg := 'æ¶ˆæ¯æ¥æ”¶å¤±è´¥: ' + ErrorMsg + #13#10 +
+                    'é”™è¯¯ä¿¡æ¯: ' + AMessage + #13#10 +
+                    'å¼‚å¸¸ç±»å‹: ' + AExceptionClass.ClassName;
 
       if Assigned(FCurrentActionBtn) then
       begin
@@ -2475,7 +2715,7 @@ begin
     end);
 end;
 
-// ================== 10Ãë¼ÆÊ±Æ÷ ==================
+// ================== 10ç§’è®¡æ—¶å™¨ ==================
 procedure Tmainform.TimeoutTimer(Sender: TObject);
 var
   FinalText: string;
@@ -2488,13 +2728,13 @@ begin
   FCurrentRequestID := '';
 
   if FCurrentActionType = 'send' then
-    FinalText := 'ÏûÏ¢ÒÑ·¢³ö£¬Î´ÊÕµ½¶Ô·½È·ÈÏ'
+    FinalText := 'æ¶ˆæ¯å·²å‘å‡ºï¼Œæœªæ”¶åˆ°å¯¹æ–¹ç¡®è®¤'
   else if FCurrentActionType = 'end' then
-    FinalText := '½áÊøÃüÁîÒÑ·¢³ö£¬Î´ÊÕµ½¶Ô·½È·ÈÏ'
+    FinalText := 'ç»“æŸå‘½ä»¤å·²å‘å‡ºï¼Œæœªæ”¶åˆ°å¯¹æ–¹ç¡®è®¤'
   else if FCurrentActionType = 'cmd' then
-    FinalText := 'cmdÃüÁîÒÑ·¢³ö£¬Ö´ĞĞ×´Ì¬Î´Öª'
+    FinalText := 'cmdå‘½ä»¤å·²å‘å‡ºï¼Œæ‰§è¡ŒçŠ¶æ€æœªçŸ¥'
   else
-    FinalText := '²Ù×÷ÒÑÍê³É';
+    FinalText := 'æ“ä½œå·²å®Œæˆ';
 
   FResponseProcessed := True;
 
@@ -2507,7 +2747,7 @@ begin
   ResetActionButton;
 end;
 
-// ================== ·¢ËÍÏûÏ¢ ==================
+// ================== å‘é€æ¶ˆæ¯ ==================
 procedure Tmainform.sendmsgbtnClick(Sender: TObject);
 var
   TargetIP, MessageContent, DurationStr, DisplayModeStr: string;
@@ -2520,7 +2760,7 @@ begin
 
   if MessageContent = '' then
   begin
-    TDialogService.MessageDialog('ÏûÏ¢²»ÄÜÎª¿Õ£¡',
+    TDialogService.MessageDialog('æ¶ˆæ¯ä¸èƒ½ä¸ºç©ºï¼',
       TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     Exit;
   end;
@@ -2544,7 +2784,7 @@ begin
     DisplayModeStr := DisplayModeStr + '_NOCLOSE';
 
   try
-    // Éú³É RequestID
+    // ç”Ÿæˆ RequestID
     FCurrentRequestID := TGUID.NewGuid.ToString;
     JSONStr := BuildMessageJSON(FDeviceGUID, FCurrentUsername, MessageContent, DurationStr, DisplayModeStr, FCurrentRequestID);
 
@@ -2555,7 +2795,7 @@ begin
 
     FCurrentActionBtn := sendmsgbtn;
     FCurrentActionType := 'send';
-    sendmsgbtn.Text := 'ÏûÏ¢ÒÑ·¢ËÍ£¬µÈ´ı¶Ô·½½ÓÊÕ...';
+    sendmsgbtn.Text := 'æ¶ˆæ¯å·²å‘é€ï¼Œç­‰å¾…å¯¹æ–¹æ¥æ”¶...';
     sendmsgbtn.TextSettings.FontColor := TAlphaColorRec.Black;
 
     DisableSendButtons;
@@ -2571,20 +2811,20 @@ begin
       var FriendlyMsg := '';
 
       case ErrorCode of
-        10054, 104:  FriendlyMsg := 'Ä¿±êÉè±¸Î´ÏìÓ¦£¬Çë¼ì²é¶Ô·½ÊÇ·ñÔÚÏß';
-        10061, 111:  FriendlyMsg := '¶Ô·½¾Ü¾øÁËÁ¬½Ó£¬Çë¼ì²é·À»ğÇ½ÉèÖÃ';
-        10060, 110:  FriendlyMsg := '·¢ËÍ³¬Ê±£¬Çë¼ì²éÍøÂçÁ¬½Ó';
-        10065, 113:  FriendlyMsg := 'Ä¿±êÖ÷»ú²»¿É´ï£¬Çë¼ì²éIPµØÖ·ÊÇ·ñ¿ÉÓÃ';
-        10051, 101:  FriendlyMsg := 'Ä¿±êÍøÂç²»¿É´ï£¬Çë¼ì²éÍøÂçÉèÖÃ';
-        10064, 112:  FriendlyMsg := 'Ä¿±êÖ÷»úÒÑ¹Ø»ú»òÀëÏß';
-        10013, 13:   FriendlyMsg := 'ÄúÎŞÈ¨·ÃÎÊ';
-        10048, 98:   FriendlyMsg := '¶Ë¿ÚÒÑ±»Õ¼ÓÃ£¬Çë¹Ø±ÕÕ¼ÓÃ³ÌĞò';
-        10049, 99:   FriendlyMsg := 'IPµØÖ·²»¿ÉÓÃ£¬Çë¼ì²éÊäÈëÊÇ·ñÕıÈ·';
+        10054, 104:  FriendlyMsg := 'ç›®æ ‡è®¾å¤‡æœªå“åº”ï¼Œè¯·æ£€æŸ¥å¯¹æ–¹æ˜¯å¦åœ¨çº¿';
+        10061, 111:  FriendlyMsg := 'å¯¹æ–¹æ‹’ç»äº†è¿æ¥ï¼Œè¯·æ£€æŸ¥é˜²ç«å¢™è®¾ç½®';
+        10060, 110:  FriendlyMsg := 'å‘é€è¶…æ—¶ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè¿æ¥';
+        10065, 113:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥IPåœ°å€æ˜¯å¦å¯ç”¨';
+        10051, 101:  FriendlyMsg := 'ç›®æ ‡ç½‘ç»œä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®';
+        10064, 112:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºå·²å…³æœºæˆ–ç¦»çº¿';
+        10013, 13:   FriendlyMsg := 'æ‚¨æ— æƒè®¿é—®';
+        10048, 98:   FriendlyMsg := 'ç«¯å£å·²è¢«å ç”¨ï¼Œè¯·å…³é—­å ç”¨ç¨‹åº';
+        10049, 99:   FriendlyMsg := 'IPåœ°å€ä¸å¯ç”¨ï¼Œè¯·æ£€æŸ¥è¾“å…¥æ˜¯å¦æ­£ç¡®';
       else
         FriendlyMsg := E.Message;
       end;
 
-      sendmsgbtn.Text := 'ÏûÏ¢·¢ËÍÊ§°Ü';
+      sendmsgbtn.Text := 'æ¶ˆæ¯å‘é€å¤±è´¥';
       sendmsgbtn.TextSettings.FontColor := TAlphaColorRec.Red;
       Application.ProcessMessages;
 
@@ -2592,15 +2832,15 @@ begin
       DisableSendButtons;
       ResetActionButton;
 
-      TDialogService.MessageDialog('ÏûÏ¢·¢ËÍÊ§°Ü: ' + FriendlyMsg + #13#10 +
-                                   '´íÎóĞÅÏ¢: ' + E.Message + #13#10 +
-                                   'Òì³£ÀàĞÍ: ' + E.ClassName,
+      TDialogService.MessageDialog('æ¶ˆæ¯å‘é€å¤±è´¥: ' + FriendlyMsg + #13#10 +
+                                   'é”™è¯¯ä¿¡æ¯: ' + E.Message + #13#10 +
+                                   'å¼‚å¸¸ç±»å‹: ' + E.ClassName,
         TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end;
   end;
 end;
 
-// ================== ½áÊøÏûÏ¢ ==================
+// ================== ç»“æŸæ¶ˆæ¯ ==================
 procedure Tmainform.endmsgbtnClick(Sender: TObject);
 var
   TargetIP: string;
@@ -2610,7 +2850,7 @@ begin
   if not CheckLocalNetworkAvailable then Exit;
 
   try
-    // Éú³É RequestID
+    // ç”Ÿæˆ RequestID
     FCurrentRequestID := TGUID.NewGuid.ToString;
     JSONStr := BuildCloseJSON(FDeviceGUID, FCurrentUsername, FCurrentRequestID);
 
@@ -2621,7 +2861,7 @@ begin
 
     FCurrentActionBtn := endmsgbtn;
     FCurrentActionType := 'end';
-    endmsgbtn.Text := '½áÊøÃüÁîÒÑ·¢ËÍ£¬µÈ´ı¶Ô·½ÏìÓ¦...';
+    endmsgbtn.Text := 'ç»“æŸå‘½ä»¤å·²å‘é€ï¼Œç­‰å¾…å¯¹æ–¹å“åº”...';
     endmsgbtn.TextSettings.FontColor := TAlphaColorRec.Black;
 
     DisableSendButtons;
@@ -2637,20 +2877,20 @@ begin
       var FriendlyMsg := '';
 
       case ErrorCode of
-        10054, 104:  FriendlyMsg := 'Ä¿±êÉè±¸Î´ÏìÓ¦£¬Çë¼ì²é¶Ô·½ÊÇ·ñÔÚÏß';
-        10061, 111:  FriendlyMsg := '¶Ô·½¾Ü¾øÁËÁ¬½Ó£¬Çë¼ì²é·À»ğÇ½ÉèÖÃ';
-        10060, 110:  FriendlyMsg := '·¢ËÍ³¬Ê±£¬Çë¼ì²éÍøÂçÁ¬½Ó';
-        10065, 113:  FriendlyMsg := 'Ä¿±êÖ÷»ú²»¿É´ï£¬Çë¼ì²éIPµØÖ·ÊÇ·ñ¿ÉÓÃ';
-        10051, 101:  FriendlyMsg := 'Ä¿±êÍøÂç²»¿É´ï£¬Çë¼ì²éÍøÂçÉèÖÃ';
-        10064, 112:  FriendlyMsg := 'Ä¿±êÖ÷»úÒÑ¹Ø»ú»òÀëÏß';
-        10013, 13:   FriendlyMsg := 'ÄúÎŞÈ¨·ÃÎÊ';
-        10048, 98:   FriendlyMsg := '¶Ë¿ÚÒÑ±»Õ¼ÓÃ£¬Çë¹Ø±ÕÕ¼ÓÃ³ÌĞò';
-        10049, 99:   FriendlyMsg := 'IPµØÖ·²»¿ÉÓÃ£¬Çë¼ì²éÊäÈëÊÇ·ñÕıÈ·';
+        10054, 104:  FriendlyMsg := 'ç›®æ ‡è®¾å¤‡æœªå“åº”ï¼Œè¯·æ£€æŸ¥å¯¹æ–¹æ˜¯å¦åœ¨çº¿';
+        10061, 111:  FriendlyMsg := 'å¯¹æ–¹æ‹’ç»äº†è¿æ¥ï¼Œè¯·æ£€æŸ¥é˜²ç«å¢™è®¾ç½®';
+        10060, 110:  FriendlyMsg := 'å‘é€è¶…æ—¶ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè¿æ¥';
+        10065, 113:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥IPåœ°å€æ˜¯å¦å¯ç”¨';
+        10051, 101:  FriendlyMsg := 'ç›®æ ‡ç½‘ç»œä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®';
+        10064, 112:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºå·²å…³æœºæˆ–ç¦»çº¿';
+        10013, 13:   FriendlyMsg := 'æ‚¨æ— æƒè®¿é—®';
+        10048, 98:   FriendlyMsg := 'ç«¯å£å·²è¢«å ç”¨ï¼Œè¯·å…³é—­å ç”¨ç¨‹åº';
+        10049, 99:   FriendlyMsg := 'IPåœ°å€ä¸å¯ç”¨ï¼Œè¯·æ£€æŸ¥è¾“å…¥æ˜¯å¦æ­£ç¡®';
       else
         FriendlyMsg := E.Message;
       end;
 
-      endmsgbtn.Text := '½áÊøÃüÁî·¢ËÍÊ§°Ü';
+      endmsgbtn.Text := 'ç»“æŸå‘½ä»¤å‘é€å¤±è´¥';
       endmsgbtn.TextSettings.FontColor := TAlphaColorRec.Red;
       Application.ProcessMessages;
 
@@ -2658,15 +2898,15 @@ begin
       DisableSendButtons;
       ResetActionButton;
 
-      TDialogService.MessageDialog('ÏûÏ¢·¢ËÍÊ§°Ü: ' + FriendlyMsg + #13#10 +
-                                   '´íÎóĞÅÏ¢: ' + E.Message + #13#10 +
-                                   'Òì³£ÀàĞÍ: ' + E.ClassName,
+      TDialogService.MessageDialog('æ¶ˆæ¯å‘é€å¤±è´¥: ' + FriendlyMsg + #13#10 +
+                                   'é”™è¯¯ä¿¡æ¯: ' + E.Message + #13#10 +
+                                   'å¼‚å¸¸ç±»å‹: ' + E.ClassName,
         TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end;
   end;
 end;
 
-// ================== ·¢ËÍcmdÃüÁî ==================
+// ================== å‘é€cmdå‘½ä»¤ ==================
 procedure Tmainform.sendcmdbtnClick(Sender: TObject);
 var
   TargetIP, CommandContent, PermissionStr: string;
@@ -2680,7 +2920,7 @@ begin
 
   if CommandContent = '' then
   begin
-    TDialogService.MessageDialog('cmdÃüÁî²»ÄÜÎª¿Õ£¡',
+    TDialogService.MessageDialog('cmdå‘½ä»¤ä¸èƒ½ä¸ºç©ºï¼',
       TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     Exit;
   end;
@@ -2697,7 +2937,7 @@ begin
   end;
 
   try
-    // Éú³É RequestID
+    // ç”Ÿæˆ RequestID
     FCurrentRequestID := TGUID.NewGuid.ToString;
     JSONStr := BuildCmdJSON(FDeviceGUID, FCurrentUsername, CommandContent, PermissionStr, FCurrentRequestID);
 
@@ -2708,7 +2948,7 @@ begin
 
     FCurrentActionBtn := sendcmdbtn;
     FCurrentActionType := 'cmd';
-    sendcmdbtn.Text := 'cmdÃüÁîÒÑ·¢ËÍ£¬µÈ´ıÖ´ĞĞ½á¹û...';
+    sendcmdbtn.Text := 'cmdå‘½ä»¤å·²å‘é€ï¼Œç­‰å¾…æ‰§è¡Œç»“æœ...';
     sendcmdbtn.TextSettings.FontColor := TAlphaColorRec.Black;
 
     DisableSendButtons;
@@ -2724,20 +2964,20 @@ begin
       var FriendlyMsg := '';
 
       case ErrorCode of
-        10054, 104:  FriendlyMsg := 'Ä¿±êÉè±¸Î´ÏìÓ¦£¬Çë¼ì²é¶Ô·½ÊÇ·ñÔÚÏß';
-        10061, 111:  FriendlyMsg := '¶Ô·½¾Ü¾øÁËÁ¬½Ó£¬Çë¼ì²é·À»ğÇ½ÉèÖÃ';
-        10060, 110:  FriendlyMsg := '·¢ËÍ³¬Ê±£¬Çë¼ì²éÍøÂçÁ¬½Ó';
-        10065, 113:  FriendlyMsg := 'Ä¿±êÖ÷»ú²»¿É´ï£¬Çë¼ì²éIPµØÖ·ÊÇ·ñ¿ÉÓÃ';
-        10051, 101:  FriendlyMsg := 'Ä¿±êÍøÂç²»¿É´ï£¬Çë¼ì²éÍøÂçÉèÖÃ';
-        10064, 112:  FriendlyMsg := 'Ä¿±êÖ÷»úÒÑ¹Ø»ú»òÀëÏß';
-        10013, 13:   FriendlyMsg := 'ÄúÎŞÈ¨·ÃÎÊ';
-        10048, 98:   FriendlyMsg := '¶Ë¿ÚÒÑ±»Õ¼ÓÃ£¬Çë¹Ø±ÕÕ¼ÓÃ³ÌĞò';
-        10049, 99:   FriendlyMsg := 'IPµØÖ·²»¿ÉÓÃ£¬Çë¼ì²éÊäÈëÊÇ·ñÕıÈ·';
+        10054, 104:  FriendlyMsg := 'ç›®æ ‡è®¾å¤‡æœªå“åº”ï¼Œè¯·æ£€æŸ¥å¯¹æ–¹æ˜¯å¦åœ¨çº¿';
+        10061, 111:  FriendlyMsg := 'å¯¹æ–¹æ‹’ç»äº†è¿æ¥ï¼Œè¯·æ£€æŸ¥é˜²ç«å¢™è®¾ç½®';
+        10060, 110:  FriendlyMsg := 'å‘é€è¶…æ—¶ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè¿æ¥';
+        10065, 113:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥IPåœ°å€æ˜¯å¦å¯ç”¨';
+        10051, 101:  FriendlyMsg := 'ç›®æ ‡ç½‘ç»œä¸å¯è¾¾ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè®¾ç½®';
+        10064, 112:  FriendlyMsg := 'ç›®æ ‡ä¸»æœºå·²å…³æœºæˆ–ç¦»çº¿';
+        10013, 13:   FriendlyMsg := 'æ‚¨æ— æƒè®¿é—®';
+        10048, 98:   FriendlyMsg := 'ç«¯å£å·²è¢«å ç”¨ï¼Œè¯·å…³é—­å ç”¨ç¨‹åº';
+        10049, 99:   FriendlyMsg := 'IPåœ°å€ä¸å¯ç”¨ï¼Œè¯·æ£€æŸ¥è¾“å…¥æ˜¯å¦æ­£ç¡®';
       else
         FriendlyMsg := E.Message;
       end;
 
-      sendcmdbtn.Text := 'cmdÃüÁî·¢ËÍÊ§°Ü';
+      sendcmdbtn.Text := 'cmdå‘½ä»¤å‘é€å¤±è´¥';
       sendcmdbtn.TextSettings.FontColor := TAlphaColorRec.Red;
       Application.ProcessMessages;
 
@@ -2745,15 +2985,15 @@ begin
       DisableSendButtons;
       ResetActionButton;
 
-      TDialogService.MessageDialog('ÏûÏ¢·¢ËÍÊ§°Ü: ' + FriendlyMsg + #13#10 +
-                                   '´íÎóĞÅÏ¢: ' + E.Message + #13#10 +
-                                   'Òì³£ÀàĞÍ: ' + E.ClassName,
+      TDialogService.MessageDialog('æ¶ˆæ¯å‘é€å¤±è´¥: ' + FriendlyMsg + #13#10 +
+                                   'é”™è¯¯ä¿¡æ¯: ' + E.Message + #13#10 +
+                                   'å¼‚å¸¸ç±»å‹: ' + E.ClassName,
         TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end;
   end;
 end;
 
-// ================== °æ±¾±È½Ï ==================
+// ================== ç‰ˆæœ¬æ¯”è¾ƒ ==================
 function Tmainform.CompareVersion(const V1, V2: string): Integer;
 var
   Parts1, Parts2: TArray<string>;
@@ -2786,7 +3026,7 @@ begin
   end;
 end;
 
-// ================== »ñÈ¡¸üĞÂ¼¶±ğ ==================
+// ================== è·å–æ›´æ–°çº§åˆ« ==================
 function Tmainform.GetVersionLevel(const CurrentVer, NewVer: string): Integer;
 var
   PartsCurr, PartsNew: TArray<string>;
@@ -2813,7 +3053,7 @@ begin
     Result := 3;
 end;
 
-// ================== ´ò¿ªÏÂÔØÁ´½Ó ==================
+// ================== æ‰“å¼€ä¸‹è½½é“¾æ¥ ==================
 procedure Tmainform.OpenDownloadUrl(const Url: string);
 begin
   {$IFDEF MSWINDOWS}
@@ -2827,7 +3067,7 @@ begin
   {$ENDIF}
 end;
 
-// ================== ÏÔÊ¾¸üĞÂ¶Ô»°¿ò ==================
+// ================== æ˜¾ç¤ºæ›´æ–°å¯¹è¯æ¡† ==================
 procedure Tmainform.ShowUpdateDialog(const VersionInfo: string;
                                       const UpdateNotes: string;
                                       const PublishDate: string;
@@ -2837,28 +3077,28 @@ var
   DialogMsg: string;
   DialogTitle: string;
 begin
-  // ¸ù¾İ¸üĞÂ¼¶±ğÉèÖÃ±êÌâ
+  // æ ¹æ®æ›´æ–°çº§åˆ«è®¾ç½®æ ‡é¢˜
   if UpdateLevel = 1 then
-    DialogTitle := 'È«ĞÂ°æ±¾ v' + VersionInfo
+    DialogTitle := 'å…¨æ–°ç‰ˆæœ¬ v' + VersionInfo
   else
-    DialogTitle := '·¢ÏÖĞÂ°æ±¾ v' + VersionInfo;
+    DialogTitle := 'å‘ç°æ–°ç‰ˆæœ¬ v' + VersionInfo;
 
-  // ¹¹½¨µ¯´°ÄÚÈİ
+  // æ„å»ºå¼¹çª—å†…å®¹
   DialogMsg := DialogTitle + #13#10#13#10;
 
   if PublishDate <> '' then
-    DialogMsg := DialogMsg + '·¢²¼Ê±¼ä: ' + PublishDate + #13#10#13#10;
+    DialogMsg := DialogMsg + 'å‘å¸ƒæ—¶é—´: ' + PublishDate + #13#10#13#10;
 
-  DialogMsg := DialogMsg + '¸üĞÂÄÚÈİ: ' + #13#10 + UpdateNotes + #13#10#13#10;
+  DialogMsg := DialogMsg + 'æ›´æ–°å†…å®¹: ' + #13#10 + UpdateNotes + #13#10#13#10;
 
-  DialogMsg := DialogMsg + 'µ±Ç°°æ±¾: v' + APP_VERSION + #13#10#13#10;
+  DialogMsg := DialogMsg + 'å½“å‰ç‰ˆæœ¬: v' + APP_VERSION + #13#10#13#10;
 
   if UpdateLevel = 1 then
-    DialogMsg := DialogMsg + '±¾´Î¸üĞÂÎª¼Ü¹¹²ãÃæÉı¼¶£¬½¨ÒéÁ¢¼´¸üĞÂ£¡'
+    DialogMsg := DialogMsg + 'æœ¬æ¬¡æ›´æ–°ä¸ºæ¶æ„å±‚é¢å‡çº§ï¼Œå»ºè®®ç«‹å³æ›´æ–°ï¼'
   else if UpdateLevel = 2 then
-    DialogMsg := DialogMsg + '½¨Òé¸üĞÂÒÔ»ñµÃ¸üºÃµÄÌåÑé£¬ÊÇ·ñÏÖÔÚ¸üĞÂ£¿'
+    DialogMsg := DialogMsg + 'å»ºè®®æ›´æ–°ä»¥è·å¾—æ›´å¥½çš„ä½“éªŒï¼Œæ˜¯å¦ç°åœ¨æ›´æ–°ï¼Ÿ'
   else
-    DialogMsg := DialogMsg + 'ÊÇ·ñÏÖÔÚ¸üĞÂ£¿';
+    DialogMsg := DialogMsg + 'æ˜¯å¦ç°åœ¨æ›´æ–°ï¼Ÿ';
 
   if UpdateLevel = 1 then
   begin
@@ -2882,7 +3122,7 @@ begin
   end;
 end;
 
-// ================== ½âÎö°æ±¾ÏìÓ¦ ==================
+// ================== è§£æç‰ˆæœ¬å“åº” ==================
 procedure Tmainform.ParseVersionResponse(const Content: string; ShowDialog: Boolean);
 var
   JSON: TJSONObject;
@@ -2919,7 +3159,7 @@ begin
       if NewVersion = '' then
       begin
         if ShowDialog then
-          TDialogService.MessageDialog('°æ±¾ĞÅÏ¢»ñÈ¡Ê§°Ü',
+          TDialogService.MessageDialog('ç‰ˆæœ¬ä¿¡æ¯è·å–å¤±è´¥',
             TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
         Exit;
       end;
@@ -2958,7 +3198,7 @@ begin
       begin
         updatenotify.Visible := False;
         if ShowDialog then
-          TDialogService.MessageDialog('µ±Ç°ÒÑÊÇ×îĞÂ°æ±¾~ÔŞ£¡',
+          TDialogService.MessageDialog('å½“å‰å·²æ˜¯æœ€æ–°ç‰ˆæœ¬~èµï¼',
             TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
       end;
     finally
@@ -2968,7 +3208,7 @@ begin
     on E: Exception do
     begin
       if ShowDialog then
-        TDialogService.MessageDialog('½âÎö¸üĞÂĞÅÏ¢Ê§°Ü: ' + E.Message,
+        TDialogService.MessageDialog('è§£ææ›´æ–°ä¿¡æ¯å¤±è´¥: ' + E.Message,
           TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end;
   end;
@@ -2976,7 +3216,7 @@ begin
   FUpdatingInProgress := False;
 end;
 
-// ================== Ö´ĞĞ¼ì²é¸üĞÂ==================
+// ================== æ‰§è¡Œæ£€æŸ¥æ›´æ–°==================
 procedure Tmainform.DoCheckUpdate(ShowDialog: Boolean);
 var
   Response: IHTTPResponse;
@@ -3008,15 +3248,15 @@ begin
     except
       on E: Exception do
       begin
-        ErrorMsg := '´íÎóĞÅÏ¢: ' + E.Message + sLineBreak +
-                    '´íÎóÀàĞÍ: ' + E.ClassName;
+        ErrorMsg := 'é”™è¯¯ä¿¡æ¯: ' + E.Message + sLineBreak +
+                    'é”™è¯¯ç±»å‹: ' + E.ClassName;
         if RetryCount = 2 then
         begin
           if ShowDialog then
             TThread.Queue(nil,
               procedure
               begin
-                TDialogService.MessageDialog('¼ì²é¸üĞÂÊ±³ö´í' + sLineBreak + ErrorMsg,
+                TDialogService.MessageDialog('æ£€æŸ¥æ›´æ–°æ—¶å‡ºé”™' + sLineBreak + ErrorMsg,
                   TMsgDlgType.mtError, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
               end);
           Break;
@@ -3027,14 +3267,14 @@ begin
   FUpdatingInProgress := False;
 end;
 
-// ================== ¼ì²é¸üĞÂÈë¿Ú ==================
+// ================== æ£€æŸ¥æ›´æ–°å…¥å£ ==================
 procedure Tmainform.CheckForUpdate(ShowDialog: Boolean);
 begin
   if FUpdatingInProgress then
   begin
     if ShowDialog then
     begin
-      TDialogService.MessageDialog('ÕıÔÚ¼ì²é¸üĞÂ£¬ÇëÉÔºóÔÙÊÔ£¡',
+      TDialogService.MessageDialog('æ­£åœ¨æ£€æŸ¥æ›´æ–°ï¼Œè¯·ç¨åå†è¯•ï¼',
         TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end;
     Exit;
@@ -3042,7 +3282,7 @@ begin
 
   FUpdatingInProgress := True;
 
-  // Ê¹ÓÃÄäÃûÏß³ÌÒì²½Ö´ĞĞ¼ì²é¸üĞÂ£¬²»×èÈûÖ÷Ïß³Ì
+  // ä½¿ç”¨åŒ¿åçº¿ç¨‹å¼‚æ­¥æ‰§è¡Œæ£€æŸ¥æ›´æ–°ï¼Œä¸é˜»å¡ä¸»çº¿ç¨‹
   TThread.CreateAnonymousThread(
     procedure
     begin
@@ -3053,8 +3293,8 @@ end;
 
 procedure Tmainform.DoAddIPAliasInput(const InitName, InitIP: string);
 begin
-  TDialogService.InputQuery('Ìí¼ÓÌáÊ¾´Ê',
-    ['ÊäÈëÌáÊ¾´Ê:', 'ÊäÈë¶ÔÓ¦IPµØÖ·:'],
+  TDialogService.InputQuery('æ·»åŠ æç¤ºè¯',
+    ['è¾“å…¥æç¤ºè¯:', 'è¾“å…¥å¯¹åº”IPåœ°å€:'],
     [InitName, InitIP],
     procedure(const AResult: TModalResult; const AValues: array of string)
     var
@@ -3065,21 +3305,21 @@ begin
       Name := AValues[0].Trim;
       IP := AValues[1].Trim;
 
-      // ===== ÏÈ¼ì²éÌáÊ¾´Ê£¨±£³ÖÔ­Ë³Ğò£¬Ò»´ÎÖ»µ¯Ò»Ìõ£© =====
+      // ===== å…ˆæ£€æŸ¥æç¤ºè¯ï¼ˆä¿æŒåŸé¡ºåºï¼Œä¸€æ¬¡åªå¼¹ä¸€æ¡ï¼‰ =====
       if Name = '' then
       begin
-        TDialogService.MessageDialog('ÌáÊ¾´Ê²»ÄÜÎª¿Õ£¡',
+        TDialogService.MessageDialog('æç¤ºè¯ä¸èƒ½ä¸ºç©ºï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
-            DoAddIPAliasInput(Name, IP);   // °Ñ¸Õ²ÅµÄÖµ´ø»ØÈ¥ÖØµ¯
+            DoAddIPAliasInput(Name, IP);   // æŠŠåˆšæ‰çš„å€¼å¸¦å›å»é‡å¼¹
           end);
         Exit;
       end;
 
-      if Name = '±¾µØ»Ø»·' then
+      if Name = 'æœ¬åœ°å›ç¯' then
       begin
-        TDialogService.MessageDialog('²»ÄÜÊ¹ÓÃ±£ÁôÌáÊ¾´Ê£¡',
+        TDialogService.MessageDialog('ä¸èƒ½ä½¿ç”¨ä¿ç•™æç¤ºè¯ï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
@@ -3092,7 +3332,7 @@ begin
       begin
         if Item.Name = Name then
         begin
-          TDialogService.MessageDialog('¸ÃÌáÊ¾´ÊÒÑ´æÔÚ£¡',
+          TDialogService.MessageDialog('è¯¥æç¤ºè¯å·²å­˜åœ¨ï¼',
             TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
             procedure(const R: TModalResult)
             begin
@@ -3102,10 +3342,10 @@ begin
         end;
       end;
 
-      // ===== ÔÙ¼ì²é IP =====
+      // ===== å†æ£€æŸ¥ IP =====
       if not ValidateIPAddress(IP) then
       begin
-        TDialogService.MessageDialog('ÇëÊäÈëÓĞĞ§µÄIPv4µØÖ·£¡',
+        TDialogService.MessageDialog('è¯·è¾“å…¥æœ‰æ•ˆçš„IPv4åœ°å€ï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
@@ -3114,14 +3354,15 @@ begin
         Exit;
       end;
 
-      // ===== È«²¿Í¨¹ı =====
+      // ===== å…¨éƒ¨é€šè¿‡ =====
       AddIPAlias(Name, IP);
-      TDialogService.MessageDialog('Ìí¼Ó³É¹¦£¡',
+      TDialogService.MessageDialog('æ·»åŠ æˆåŠŸï¼',
         TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end);
 end;
 
-procedure Tmainform.DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string);
+procedure Tmainform.DoEditIPAliasInput(Index: Integer; const InitName, InitIP: string;
+  ACtrl: TObject);
 begin
   if (Index < 0) or (Index >= FIPAliases.Count) then
   begin
@@ -3129,22 +3370,25 @@ begin
     Exit;
   end;
 
-  TDialogService.InputQuery('ĞŞ¸ÄÌáÊ¾´Ê',
-    ['ÊäÈëĞÂµÄÌáÊ¾´Ê:', 'ÊäÈë¶ÔÓ¦IPµØÖ·:'],
+  TDialogService.InputQuery('ä¿®æ”¹æç¤ºè¯',
+    ['è¾“å…¥æ–°çš„æç¤ºè¯:', 'è¾“å…¥å¯¹åº”IPåœ°å€:'],
     [InitName, InitIP],
     procedure(const AResult: TModalResult; const AValues: array of string)
     var
       NewName, NewIP: string;
     begin
+      if ACtrl is TSkSvg then
+        ResetHighlight(TSkSvg(ACtrl));
+
       if AResult <> mrOk then Exit;
 
       NewName := AValues[0].Trim;
       NewIP := AValues[1].Trim;
 
-      // ===== ÏÈ¼ì²éÌáÊ¾´Ê£¨ÖØ¸´¼ì²éÅÅ³ı×Ô¼º£© =====
+      // ===== å…ˆæ£€æŸ¥æç¤ºè¯ï¼ˆé‡å¤æ£€æŸ¥æ’é™¤è‡ªå·±ï¼‰ =====
       if NewName = '' then
       begin
-        TDialogService.MessageDialog('ÌáÊ¾´Ê²»ÄÜÎª¿Õ£¡',
+        TDialogService.MessageDialog('æç¤ºè¯ä¸èƒ½ä¸ºç©ºï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
@@ -3153,9 +3397,9 @@ begin
         Exit;
       end;
 
-      if NewName = '±¾µØ»Ø»·' then
+      if NewName = 'æœ¬åœ°å›ç¯' then
       begin
-        TDialogService.MessageDialog('²»ÄÜÊ¹ÓÃ±£ÁôÌáÊ¾´Ê£¡',
+        TDialogService.MessageDialog('ä¸èƒ½ä½¿ç”¨ä¿ç•™æç¤ºè¯ï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
@@ -3168,7 +3412,7 @@ begin
       begin
         if (i <> Index) and (FIPAliases[i].Name = NewName) then
         begin
-          TDialogService.MessageDialog('¸ÃÌáÊ¾´ÊÒÑ´æÔÚ£¡',
+          TDialogService.MessageDialog('è¯¥æç¤ºè¯å·²å­˜åœ¨ï¼',
             TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
             procedure(const R: TModalResult)
             begin
@@ -3178,10 +3422,10 @@ begin
         end;
       end;
 
-      // ===== ÔÙ¼ì²é IP =====
+      // ===== å†æ£€æŸ¥ IP =====
       if not ValidateIPAddress(NewIP) then
       begin
-        TDialogService.MessageDialog('ÇëÊäÈëÓĞĞ§µÄIPv4µØÖ·£¡',
+        TDialogService.MessageDialog('è¯·è¾“å…¥æœ‰æ•ˆçš„IPv4åœ°å€ï¼',
           TMsgDlgType.mtWarning, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0,
           procedure(const R: TModalResult)
           begin
@@ -3190,7 +3434,7 @@ begin
         Exit;
       end;
 
-      // ===== È«²¿Í¨¹ı =====
+      // ===== å…¨éƒ¨é€šè¿‡ =====
       var Item := FIPAliases[Index];
       Item.Name := NewName;
       Item.IP := NewIP;
@@ -3199,12 +3443,12 @@ begin
       SaveIPAliases;
       LoadIPAliases;
 
-      TDialogService.MessageDialog('ÌáÊ¾´ÊĞŞ¸Ä³É¹¦£¡',
+      TDialogService.MessageDialog('æç¤ºè¯ä¿®æ”¹æˆåŠŸï¼',
         TMsgDlgType.mtInformation, [TMsgDlgBtn.mbOK], TMsgDlgBtn.mbOK, 0, nil);
     end);
 end;
 
-// ================== Ìø¹ıÖ¤Êé¼ì²é ==================
+// ================== è·³è¿‡è¯ä¹¦æ£€æŸ¥ ==================
 procedure Tmainform.VersionHTTPClientValidateServerCertificate(
   const Sender: TObject; const ARequest: TURLRequest;
   const Certificate: TCertificate; var Accepted: Boolean);

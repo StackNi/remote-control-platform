@@ -1,6 +1,4 @@
 inherited mainform_NmXhdpiPh: Tmainform_NmXhdpiPh
-  ClientHeight = 640
-  ClientWidth = 400
   Padding.Top = 2.000000000000000000
   DesignerMasterStyle = 0
   inherited Layout: TLayout
@@ -18,6 +16,9 @@ inherited mainform_NmXhdpiPh: Tmainform_NmXhdpiPh
       inherited endScrollBox: TVertScrollBox
         Viewport.Width = 749.000000000000000000
         Viewport.Height = 475.000000000000000000
+        inherited endIPtext: TComboEdit
+          Margins.Bottom = 8.000000000000000000
+        end
       end
     end
     inherited cmdlayout: TLayout

@@ -1,10 +1,10 @@
 {
     "android_version": "3.2.1",
-    "windows_version":"3.2.2",
+    "windows_version":"3.2.3",
     "android_notes": "修复包发送成功后再次发送时卡在等待页面的问题；允许用户同时修改IP地址和提示词，增加可定制性",
-    "windows_notes": "将设置IP提示词的两个输入框弹窗合并入一个弹窗中，并允许用户同时修改IP地址和提示词，增加可定制性；接收端将消息窗口样式改为工具窗口，避免在新建的桌面中消息窗口不显示的问题",
+    "windows_notes": "优化UI交互细节",
     "android": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.1.apk",
-    "windows": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.2.exe",
+    "windows": "https://stackni.github.io/remote-control-platform/remotecontrol_3.2.3.exe",
     "android_date": "2026-09-27",
-    "windows_date": "2026-09-26"
+    "windows_date": "2026-12-26"
 }
